@@ -6,7 +6,6 @@
         "rules": "storage.rules"
     },
     "hosting": {
-        "target": "leafscan",
         "public": "dist",
         "ignore": [
             "firebase.json",
