@@ -8,6 +8,10 @@ name: Deploy to Firebase Hosting on PR
       - FirebaseProd
 jobs:
   build_and_preview:
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: write
     if: '${{ github.event.pull_request.head.repo.full_name == github.repository }}'
     runs-on: ubuntu-latest
     steps:
