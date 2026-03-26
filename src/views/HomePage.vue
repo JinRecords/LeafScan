@@ -1,0 +1,274 @@
+<template>
+  <div class="home-page">
+    <div class="scanner-section">
+      <h1 class="scanner-title">Upload Image</h1>
+      <p class="scanner-subtitle">Take or upload leaf image</p>
+
+      <!-- Preview -->
+      <div v-if="previewUrl" class="preview-container">
+        <img :src="previewUrl" alt="Leaf preview" class="preview-image" />
+        <button class="btn btn-outline btn-sm" @click="clearPreview">✕ Clear</button>
+      </div>
+
+      <!-- Actions -->
+      <div class="scanner-actions" v-if="!previewUrl && !analyzing">
+        <label class="btn btn-outline" for="file-input">Upload</label>
+        <input
+          id="file-input"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          @change="handleFileSelect"
+          hidden
+        />
+        <button class="btn btn-primary" @click="openCamera">Open Camera</button>
+      </div>
+
+      <!-- Analyze button -->
+      <button
+        v-if="previewUrl && !analyzing && !result"
+        class="btn btn-primary btn-full"
+        @click="analyzeImage"
+        style="margin-top: 1rem;"
+      >
+        🔍 Analyze Leaf
+      </button>
+
+      <!-- Loading -->
+      <div v-if="analyzing" class="analyzing">
+        <div class="spinner"></div>
+        <p>Analyzing your leaf...</p>
+      </div>
+
+      <!-- Result -->
+      <div v-if="result" class="result-card">
+        <h2 class="result-disease">{{ result.disease }}</h2>
+        <p class="result-confidence">
+          Uncertainty: {{ result.uncertainty?.toFixed(1) || (100 - result.confidence).toFixed(1) }}%
+        </p>
+        <div class="result-actions">
+          <router-link
+            v-if="savedScanId"
+            :to="`/history/${savedScanId}`"
+            class="btn btn-outline"
+          >
+            More Info
+          </router-link>
+          <button class="btn btn-primary" @click="resetScanner">Scan Another</button>
+        </div>
+      </div>
+
+      <!-- Error -->
+      <p v-if="errorMsg" class="error-msg">{{ errorMsg }}</p>
+    </div>
+
+    <!-- Camera Modal -->
+    <CameraModal
+      v-if="showCamera"
+      @capture="handleCapture"
+      @close="showCamera = false"
+    />
+  </div>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import { useAuthStore } from '../stores/auth'
+import { uploadImage } from '../services/api'
+import { saveScan, uploadImageToStorage } from '../services/history'
+import CameraModal from '../components/CameraModal.vue'
+
+const authStore = useAuthStore()
+
+const previewUrl = ref(null)
+const selectedFile = ref(null)
+const showCamera = ref(false)
+const analyzing = ref(false)
+const result = ref(null)
+const savedScanId = ref(null)
+const errorMsg = ref('')
+
+function handleFileSelect(event) {
+  const file = event.target.files[0]
+  if (!file) return
+  selectedFile.value = file
+  previewUrl.value = URL.createObjectURL(file)
+}
+
+function openCamera() {
+  showCamera.value = true
+}
+
+function handleCapture({ file, dataUrl }) {
+  selectedFile.value = file
+  previewUrl.value = dataUrl
+  showCamera.value = false
+}
+
+function clearPreview() {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = null
+  selectedFile.value = null
+  result.value = null
+  savedScanId.value = null
+  errorMsg.value = ''
+}
+
+function resetScanner() {
+  clearPreview()
+}
+
+async function analyzeImage() {
+  if (!selectedFile.value) return
+  analyzing.value = true
+  errorMsg.value = ''
+  result.value = null
+
+  try {
+    const data = await uploadImage(selectedFile.value)
+    result.value = data
+
+    // Upload image to Firebase Storage
+    const imageUrl = await uploadImageToStorage(authStore.uid, selectedFile.value)
+
+    // Save to history
+    const scanData = {
+      disease: data.disease,
+      confidence: data.confidence,
+      uncertainty: data.uncertainty ?? (100 - data.confidence),
+      imageUrl: imageUrl
+    }
+
+    const scanId = await saveScan(authStore.uid, scanData)
+    savedScanId.value = scanId
+  } catch (e) {
+    errorMsg.value = 'Failed to analyze image. Please try again.'
+    console.error(e)
+  } finally {
+    analyzing.value = false
+  }
+}
+</script>
+
+<style scoped>
+.home-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - var(--header-height));
+  padding: 2rem 1.5rem;
+}
+
+.scanner-section {
+  text-align: center;
+  width: 100%;
+  max-width: 420px;
+}
+
+.scanner-title {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--color-primary);
+  margin-bottom: 0.25rem;
+}
+
+.scanner-subtitle {
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+  margin-bottom: 2rem;
+}
+
+.scanner-actions {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+}
+
+.scanner-actions .btn {
+  min-width: 130px;
+}
+
+/* Preview */
+.preview-container {
+  margin-bottom: 1rem;
+  position: relative;
+}
+
+.preview-image {
+  width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--color-border);
+}
+
+.preview-container .btn-sm {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.75rem;
+}
+
+/* Analyzing */
+.analyzing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 2rem;
+  color: var(--color-text-muted);
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Result */
+.result-card {
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 1.5rem;
+  margin-top: 1.5rem;
+  animation: fadeInUp 0.4s ease-out;
+}
+
+.result-disease {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  margin-bottom: 0.25rem;
+}
+
+.result-confidence {
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+  margin-bottom: 1rem;
+}
+
+.result-actions {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: center;
+}
+
+.error-msg {
+  color: #c0392b;
+  font-size: 0.85rem;
+  margin-top: 1rem;
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+</style>
