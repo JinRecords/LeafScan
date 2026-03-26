@@ -22,4 +22,4 @@ jobs:
           repoToken: '${{ secrets.GITHUB_TOKEN }}'
           firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT_LEAFSCAN_F2620 }}'
           projectId: leafscan-f2620
-          siteId: leafscan
+          target: leafscan
