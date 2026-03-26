@@ -1,0 +1,15 @@
+{
+  "projects": {
+    "default": "leafscan-f2620"
+  },
+  "targets": {
+    "leafscan-f2620": {
+      "hosting": {
+        "leafscan": [
+          "leafscan"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}
