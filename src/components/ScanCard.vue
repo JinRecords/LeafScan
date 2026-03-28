@@ -1,13 +1,21 @@
 <template>
   <div class="scan-card">
+    <!-- Delete button -->
+    <button class="delete-btn" @click.stop="handleDelete" :disabled="deleting" title="Delete scan">
+      🗑️
+    </button>
+
     <div class="scan-thumb">
-      <img :src="scan.imageUrl" :alt="scan.disease" />
+      <img :src="scan.imageUrl" :alt="scan.plant?.label" />
     </div>
 
     <div class="scan-meta">
-      <h3 class="scan-disease">{{ scan.disease }}</h3>
-      <p class="scan-uncertainty">Uncertainty: {{ uncertaintyDisplay }}%</p>
-      <p class="scan-date">date: {{ formattedDate }}</p>
+      <h3 class="scan-plant">{{ plantLabel }}</h3>
+      <p class="scan-disease">{{ scan.disease?.label || '—' }}</p>
+      <p class="scan-confidence">
+        Confidence: {{ confidenceDisplay }}
+      </p>
+      <p class="scan-date">{{ formattedDate }}</p>
 
       <router-link :to="`/history/${scan.id}`" class="btn btn-outline btn-sm">
         More Info
@@ -17,7 +25,9 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
+import { useAuthStore } from '../stores/auth'
+import { deleteScan } from '../services/history'
 
 const props = defineProps({
   scan: {
@@ -26,9 +36,33 @@ const props = defineProps({
   }
 })
 
-const uncertaintyDisplay = computed(() => {
-  if (props.scan.uncertainty != null) return props.scan.uncertainty.toFixed(1)
-  if (props.scan.confidence != null) return (100 - props.scan.confidence).toFixed(1)
+const emit = defineEmits(['deleted'])
+const authStore = useAuthStore()
+const deleting = ref(false)
+
+async function handleDelete() {
+  if (!confirm('Delete this scan?')) return
+  deleting.value = true
+  try {
+    await deleteScan(authStore.uid, props.scan.id, props.scan.filename)
+    emit('deleted', props.scan.id)
+  } catch (e) {
+    console.error('Failed to delete scan:', e)
+    alert('Failed to delete scan')
+  } finally {
+    deleting.value = false
+  }
+}
+
+const plantLabel = computed(() => {
+  const plant = props.scan.plant
+  if (!plant?.label) return 'Unknown'
+  return plant.confidence < 0.5 ? 'Unknown' : plant.label
+})
+
+const confidenceDisplay = computed(() => {
+  const conf = props.scan.disease?.confidence
+  if (conf != null) return (conf * 100).toFixed(1) + '%'
   return '—'
 })
 
@@ -53,11 +87,45 @@ const formattedDate = computed(() => {
   box-shadow: var(--shadow-card);
   overflow: hidden;
   transition: transform 0.2s, box-shadow 0.2s;
+  position: relative;
 }
 
 .scan-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+}
+
+/* Delete button */
+.delete-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(255, 255, 255, 0.85);
+  border: none;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s, background 0.2s;
+  z-index: 2;
+}
+
+.scan-card:hover .delete-btn {
+  opacity: 1;
+}
+
+.delete-btn:hover {
+  background: #fee2e2;
+}
+
+.delete-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .scan-thumb {
@@ -79,14 +147,20 @@ const formattedDate = computed(() => {
   justify-content: center;
 }
 
-.scan-disease {
+.scan-plant {
   font-size: 1.1rem;
   font-weight: 700;
   color: var(--color-primary-dark);
-  margin-bottom: 0.2rem;
+  margin-bottom: 0.1rem;
 }
 
-.scan-uncertainty {
+.scan-disease {
+  font-size: 0.9rem;
+  color: var(--color-text);
+  margin-bottom: 0.15rem;
+}
+
+.scan-confidence {
   font-size: 0.85rem;
   color: var(--color-text-muted);
   margin-bottom: 0.1rem;

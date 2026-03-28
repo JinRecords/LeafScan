@@ -11,8 +11,7 @@
       <p class="landing-tagline">Smart Plant Disease ID</p>
 
       <div class="landing-actions">
-        <router-link to="/login" class="btn btn-outline">Sign in</router-link>
-        <router-link to="/register" class="btn btn-primary">Register</router-link>
+        <router-link to="/login" class="btn btn-primary">Sign in</router-link>
       </div>
     </div>
   </div>

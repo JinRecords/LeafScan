@@ -41,9 +41,13 @@
 
       <!-- Result -->
       <div v-if="result" class="result-card">
-        <h2 class="result-disease">{{ result.disease }}</h2>
+        <h2 class="result-plant">{{ displayPlantLabel(result.plant) }}</h2>
         <p class="result-confidence">
-          Uncertainty: {{ result.uncertainty?.toFixed(1) || (100 - result.confidence).toFixed(1) }}%
+          Confidence: {{ (result.plant.confidence * 100).toFixed(1) }}%
+        </p>
+        <h3 class="result-disease">{{ result.disease.label }}</h3>
+        <p class="result-confidence">
+          Confidence: {{ (result.disease.confidence * 100).toFixed(1) }}%
         </p>
         <div class="result-actions">
           <router-link
@@ -73,8 +77,8 @@
 <script setup>
 import { ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
-import { uploadImage } from '../services/api'
-import { saveScan, uploadImageToStorage } from '../services/history'
+import { analyzeLeaf } from '../services/api'
+import { generateFilename, uploadImageToStorage, saveScan } from '../services/history'
 import CameraModal from '../components/CameraModal.vue'
 
 const authStore = useAuthStore()
@@ -86,6 +90,10 @@ const analyzing = ref(false)
 const result = ref(null)
 const savedScanId = ref(null)
 const errorMsg = ref('')
+
+function displayPlantLabel(plant) {
+  return plant.confidence < 0.5 ? 'Unknown' : plant.label
+}
 
 function handleFileSelect(event) {
   const file = event.target.files[0]
@@ -124,18 +132,26 @@ async function analyzeImage() {
   result.value = null
 
   try {
-    const data = await uploadImage(selectedFile.value)
+    // 1. Generate spec-compliant filename: username-Random32.ext
+    const filename = generateFilename(
+      authStore.username,
+      selectedFile.value.name
+    )
+
+    // 2. Upload to Firebase Storage
+    const imageUrl = await uploadImageToStorage(filename, selectedFile.value)
+
+    // 3. Send API request to FastAPI gateway
+    const data = await analyzeLeaf(imageUrl, filename)
     result.value = data
 
-    // Upload image to Firebase Storage
-    const imageUrl = await uploadImageToStorage(authStore.uid, selectedFile.value)
-
-    // Save to history
+    // 4. Save full result to Firebase RTDB
     const scanData = {
+      filename: data.filename,
+      imageUrl: imageUrl,
+      plant: data.plant,
       disease: data.disease,
-      confidence: data.confidence,
-      uncertainty: data.uncertainty ?? (100 - data.confidence),
-      imageUrl: imageUrl
+      timestamp: data.timestamp,
     }
 
     const scanId = await saveScan(authStore.uid, scanData)
@@ -242,23 +258,31 @@ async function analyzeImage() {
   animation: fadeInUp 0.4s ease-out;
 }
 
-.result-disease {
+.result-plant {
   font-size: 1.4rem;
   font-weight: 700;
   color: var(--color-primary-dark);
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.15rem;
+}
+
+.result-disease {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--color-text);
+  margin-top: 0.75rem;
+  margin-bottom: 0.15rem;
 }
 
 .result-confidence {
   font-size: 0.9rem;
   color: var(--color-text-muted);
-  margin-bottom: 1rem;
 }
 
 .result-actions {
   display: flex;
   gap: 0.75rem;
   justify-content: center;
+  margin-top: 1rem;
 }
 
 .error-msg {

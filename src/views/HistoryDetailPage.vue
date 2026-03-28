@@ -7,29 +7,54 @@
 
     <template v-else-if="scan">
       <div class="detail-image-wrap">
-        <img :src="scan.imageUrl" :alt="scan.disease" class="detail-image" />
+        <img :src="scan.imageUrl" :alt="scan.disease?.label" class="detail-image" />
       </div>
 
       <div class="detail-info">
-        <h1 class="detail-disease">{{ scan.disease }}</h1>
-        <p class="detail-uncertainty">
-          uncertainty: {{ scan.uncertainty?.toFixed(1) || (100 - scan.confidence).toFixed(1) }}%
+        <!-- Plant classification -->
+        <h1 class="detail-plant">{{ displayPlantLabel(scan.plant) }}</h1>
+        <p class="detail-confidence">
+          Confidence: {{ formatConfidence(scan.plant?.confidence) }}
         </p>
 
-        <div class="detail-solutions">
-          <div v-if="treatmentLoading" class="treatment-loading">
-            <div class="spinner spinner-sm"></div>
-            <p>Fetching recommendations...</p>
+        <!-- Plant top_k -->
+        <div v-if="scan.plant?.top_k?.length" class="top-k-section">
+          <h4 class="top-k-title">Plant Predictions</h4>
+          <div class="top-k-list">
+            <div v-for="(item, i) in scan.plant.top_k" :key="'p' + i" class="top-k-item">
+              <span class="top-k-label">{{ item.label }}</span>
+              <div class="top-k-bar-wrap">
+                <div class="top-k-bar" :style="{ width: (item.confidence * 100) + '%' }"></div>
+              </div>
+              <span class="top-k-pct">{{ (item.confidence * 100).toFixed(1) }}%</span>
+            </div>
           </div>
-          <p v-else-if="treatment" class="treatment-text">{{ treatment }}</p>
-          <p v-else class="treatment-text treatment-fallback">
-            Treatment recommendations will be provided by the AI system once the backend is connected.
-          </p>
+        </div>
+
+        <!-- Disease classification -->
+        <h2 class="detail-disease">{{ scan.disease?.label || 'Unknown Disease' }}</h2>
+        <p class="detail-confidence">
+          Confidence: {{ formatConfidence(scan.disease?.confidence) }}
+        </p>
+
+        <!-- Disease top_k -->
+        <div v-if="scan.disease?.top_k?.length" class="top-k-section">
+          <h4 class="top-k-title">Disease Predictions</h4>
+          <div class="top-k-list">
+            <div v-for="(item, i) in scan.disease.top_k" :key="'d' + i" class="top-k-item">
+              <span class="top-k-label">{{ item.label }}</span>
+              <div class="top-k-bar-wrap">
+                <div class="top-k-bar" :style="{ width: (item.confidence * 100) + '%' }"></div>
+              </div>
+              <span class="top-k-pct">{{ (item.confidence * 100).toFixed(1) }}%</span>
+            </div>
+          </div>
         </div>
       </div>
 
       <div class="detail-meta">
         <p>Date: {{ formatDate(scan.createdAt) }}</p>
+        <p v-if="scan.filename" class="detail-filename">File: {{ scan.filename }}</p>
       </div>
     </template>
 
@@ -45,15 +70,22 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { getScan } from '../services/history'
-import { getTreatment } from '../services/api'
 
 const route = useRoute()
 const authStore = useAuthStore()
 
 const scan = ref(null)
 const loading = ref(true)
-const treatment = ref('')
-const treatmentLoading = ref(false)
+
+function displayPlantLabel(plant) {
+  if (!plant?.label) return 'Unknown'
+  return plant.confidence < 0.5 ? 'Unknown' : plant.label
+}
+
+function formatConfidence(val) {
+  if (val == null) return '—'
+  return (val * 100).toFixed(1) + '%'
+}
 
 function formatDate(isoString) {
   if (!isoString) return ''
@@ -70,33 +102,12 @@ onMounted(async () => {
   try {
     const scanId = route.params.id
     scan.value = await getScan(authStore.uid, scanId)
-
-    if (scan.value && scan.value.disease) {
-      // Check if recommendations are already saved
-      if (scan.value.recommendations) {
-        treatment.value = scan.value.recommendations
-      } else {
-        fetchTreatment(scan.value.disease)
-      }
-    }
   } catch (e) {
     console.error('Failed to load scan:', e)
   } finally {
     loading.value = false
   }
 })
-
-async function fetchTreatment(disease) {
-  treatmentLoading.value = true
-  try {
-    const data = await getTreatment(disease)
-    treatment.value = data.recommendations || data.text || ''
-  } catch (e) {
-    console.error('Failed to fetch treatment:', e)
-  } finally {
-    treatmentLoading.value = false
-  }
-}
 </script>
 
 <style scoped>
@@ -125,12 +136,6 @@ async function fetchTreatment(disease) {
   animation: spin 0.8s linear infinite;
 }
 
-.spinner-sm {
-  width: 24px;
-  height: 24px;
-  border-width: 2.5px;
-}
-
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
@@ -153,45 +158,92 @@ async function fetchTreatment(disease) {
   padding: 1.5rem;
 }
 
-.detail-disease {
+.detail-plant {
   font-size: 1.6rem;
   font-weight: 700;
   color: var(--color-primary-dark);
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.15rem;
 }
 
-.detail-uncertainty {
+.detail-disease {
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--color-text);
+  margin-top: 1.5rem;
+  margin-bottom: 0.15rem;
+}
+
+.detail-confidence {
   font-size: 0.95rem;
   color: var(--color-text-muted);
-  margin-bottom: 1.5rem;
+  margin-bottom: 0.75rem;
 }
 
-.detail-solutions {
+/* Top-K bars */
+.top-k-section {
   margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
 }
 
-.treatment-loading {
+.top-k-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  margin-bottom: 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.top-k-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.top-k-item {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
+  gap: 0.5rem;
 }
 
-.treatment-text {
-  font-size: 1rem;
-  line-height: 1.65;
+.top-k-label {
+  font-size: 0.85rem;
+  min-width: 110px;
   color: var(--color-text);
 }
 
-.treatment-fallback {
-  color: var(--color-text-muted);
-  font-style: italic;
+.top-k-bar-wrap {
+  flex: 1;
+  height: 8px;
+  background: var(--color-border);
+  border-radius: 4px;
+  overflow: hidden;
 }
 
+.top-k-bar {
+  height: 100%;
+  background: var(--color-primary);
+  border-radius: 4px;
+  transition: width 0.4s ease;
+}
+
+.top-k-pct {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  min-width: 45px;
+  text-align: right;
+}
+
+/* Meta */
 .detail-meta {
   padding: 0 1.5rem;
   font-size: 0.85rem;
   color: var(--color-text-muted);
+}
+
+.detail-filename {
+  font-family: monospace;
+  font-size: 0.75rem;
+  word-break: break-all;
 }
 </style>

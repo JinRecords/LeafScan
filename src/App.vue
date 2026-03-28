@@ -4,7 +4,7 @@
     <main>
       <router-view />
     </main>
-    <div class="version-badge">V0.1</div>
+    <div class="version-badge">V1.0</div>
   </div>
 </template>
 
