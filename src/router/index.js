@@ -19,11 +19,10 @@ const routes = [
         component: AuthPage,
         meta: { guestOnly: true }
     },
+    // Registration disabled — redirect to login
     {
         path: '/register',
-        name: 'Register',
-        component: AuthPage,
-        meta: { guestOnly: true }
+        redirect: '/login'
     },
     {
         path: '/home',

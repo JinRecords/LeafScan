@@ -35,12 +35,7 @@
         </button>
       </form>
 
-      <p class="auth-toggle">
-        {{ isRegister ? 'Already have an account?' : "Don't have an account?" }}
-        <router-link :to="isRegister ? '/login' : '/register'">
-          {{ isRegister ? 'Sign in' : 'Register' }}
-        </router-link>
-      </p>
+      <!-- Registration disabled -->
     </div>
   </div>
 </template>
