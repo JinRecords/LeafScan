@@ -1,0 +1,8 @@
+# Phase 5 / M1 — ConvNeXt V2 with Global Response Normalization (GRN)
+model:
+  name: base_convnext             # same class, different backbone
+  backbone: convnextv2_tiny.fcmae_ft_in22k_in1k
+  pretrained: true
+  num_plant_classes: 14
+  num_disease_classes: 20
+  drop_path_rate: 0.1

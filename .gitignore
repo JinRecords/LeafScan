@@ -1,0 +1,40 @@
+CLAUDE.md
+PROPOSAL.md
+.claude
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+
+# Data (large files — keep only splits.json and mapping.json)
+data/PlantVillage/
+data/PlantWild/
+data/PlantDoc/
+data/bg_pool/
+
+# Model weights (tracked via Git LFS — see .gitattributes)
+# weights/*.pth  <-- managed by LFS, not ignored
+
+# W&B local files
+wandb/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Colab auth
+*.json
+!data/splits.json
+!data/dataset_mapping.json

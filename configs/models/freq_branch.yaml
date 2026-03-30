@@ -1,0 +1,13 @@
+# Phase 5 / M3 — frequency-domain parallel branch (2D FFT path)
+# Captures periodic disease patterns (fungal distributions, vein discoloration).
+model:
+  name: freq_branch_convnext
+  backbone: convnextv2_tiny.fcmae_ft_in22k_in1k
+  pretrained: true
+  num_plant_classes: 14
+  num_disease_classes: 20
+  drop_path_rate: 0.1
+  freq_branch:
+    out_dim: 256                  # frequency branch feature dimension
+    num_filters: 32               # learnable spectral filters
+    cnn_channels: [64, 128]       # small CNN after iFFT

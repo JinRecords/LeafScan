@@ -1,0 +1,20 @@
+# Phase 4 / A4 — Places365 background paste for domain shift robustness
+# See PROPOSAL.md for full rationale and pipeline details.
+augmentation:
+  name: bg_paste
+  input_size: 224
+  random_resized_crop_scale: [0.08, 1.0]
+  horizontal_flip_p: 0.5
+  mixup_alpha: 0.0
+  cutmix_alpha: 0.0
+
+  # Background paste config
+  bg_paste_p: 0.4                 # fraction of samples to apply paste to
+  bg_paste_pool_dir: /content/drive/MyDrive/MDS11/bg_pool
+  # bg_pool should contain 224x224 crops from:
+  #   - Places365 filtered categories (field, farm, orchard, grass, forest, greenhouse)
+  #   - PlantWild background extractions from Phase 1.2 audit
+  bg_paste_feather_sigma: 2.5     # Gaussian edge feathering (pixels)
+  bg_paste_offset_jitter: 10     # max pixel offset when centering leaf
+  # Leaf mask extraction: PlantVillage only (pixel.max() > 15 → leaf)
+  leaf_mask_threshold: 15

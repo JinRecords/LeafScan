@@ -1,0 +1,13 @@
+# Phase 5 / M4 — multi-scale zoom (attention crop + re-process)
+# Two-pass: full image attention → crop top-K regions → fuse global + local features.
+model:
+  name: multi_scale_convnext
+  backbone: convnextv2_tiny.fcmae_ft_in22k_in1k
+  pretrained: true
+  num_plant_classes: 14
+  num_disease_classes: 20
+  drop_path_rate: 0.1
+  multi_scale:
+    top_k_regions: 3              # number of attention-selected crops
+    crop_scale: 2.0               # zoom factor for local crops
+    attn_map_size: 7              # spatial resolution of attention grid

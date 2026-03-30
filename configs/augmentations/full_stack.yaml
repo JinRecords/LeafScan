@@ -1,0 +1,17 @@
+# Phase 4 / A5-A6 — full augmentation stack (best combo, filled in after ablations)
+# Placeholder: update name and params after Phase 4 experiments complete.
+augmentation:
+  name: full_stack
+  input_size: 224
+  random_resized_crop_scale: [0.08, 1.0]
+  horizontal_flip_p: 0.5
+  trivial_augment_wide: true
+  mixup_alpha: 0.2
+  cutmix_alpha: 0.2
+  bg_paste_p: 0.4
+  bg_paste_pool_dir: /content/drive/MyDrive/MDS11/bg_pool
+  bg_paste_feather_sigma: 2.5
+  bg_paste_offset_jitter: 10
+  leaf_mask_threshold: 15
+  jpeg_quality_range: [50, 95]    # A6: JPEG artifact augmentation
+  gaussian_blur_sigma: [0.0, 1.5] # A6: Gaussian blur

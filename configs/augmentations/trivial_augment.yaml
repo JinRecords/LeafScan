@@ -1,0 +1,11 @@
+# Phase 4 / A3 — TrivialAugmentWide on top of standard pipeline
+augmentation:
+  name: trivial_augment
+  input_size: 224
+  random_resized_crop_scale: [0.08, 1.0]
+  horizontal_flip_p: 0.5
+  trivial_augment_wide: true      # torchvision.transforms.TrivialAugmentWide
+  mixup_alpha: 0.0
+  cutmix_alpha: 0.0
+  bg_paste_p: 0.0
+  bg_paste_pool_dir: null

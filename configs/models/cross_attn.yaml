@@ -1,0 +1,13 @@
+# Phase 5 / M2 — cross-attention between plant and disease heads
+# Replaces hard impossibility masking with learned plant-disease interaction.
+model:
+  name: cross_attn_convnext
+  backbone: convnextv2_tiny.fcmae_ft_in22k_in1k
+  pretrained: true
+  num_plant_classes: 14
+  num_disease_classes: 20
+  drop_path_rate: 0.1
+  cross_attn:
+    embed_dim: 256
+    num_heads: 4
+    dropout: 0.1

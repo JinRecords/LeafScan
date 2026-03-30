@@ -1,0 +1,93 @@
+# Base training configuration — all experiments inherit from this
+# Override individual keys with: python train.py --config configs/base.yaml --override key=value
+
+# ── Experiment identity ────────────────────────────────────────────────────
+experiment:
+  name: baseline                  # used as W&B run name prefix
+  project: leafscan               # W&B project name
+  tags: []                        # additional W&B tags
+  notes: ""                       # freeform notes logged to W&B
+
+# ── Reproducibility ───────────────────────────────────────────────────────
+seed: 42
+deterministic: true               # torch.use_deterministic_algorithms(True)
+
+# ── Data ──────────────────────────────────────────────────────────────────
+data:
+  root: /content/drive/MyDrive/MDS11   # Google Drive mount point
+  splits_file: data/splits.json
+  mapping_file: data/dataset_mapping.json
+  num_workers: 4
+  pin_memory: true
+
+# ── Model ─────────────────────────────────────────────────────────────────
+model:
+  name: base_convnext             # key into model registry (src/models/__init__.py)
+  backbone: convnext_tiny.fb_in22k_ft_in1k
+  pretrained: true
+  num_plant_classes: 14
+  num_disease_classes: 20
+  drop_path_rate: 0.1
+
+# ── Augmentation ──────────────────────────────────────────────────────────
+augmentation:
+  name: standard                  # key into augmentation registry (src/augmentations.py)
+  input_size: 224
+  # standard aug params
+  random_resized_crop_scale: [0.08, 1.0]
+  horizontal_flip_p: 0.5
+  # mixup / cutmix (set alpha=0 to disable)
+  mixup_alpha: 0.2
+  cutmix_alpha: 0.0
+  # Places365 background paste (set p=0 to disable)
+  bg_paste_p: 0.0
+  bg_paste_pool_dir: null         # path to pre-extracted background pool
+
+# ── Training ──────────────────────────────────────────────────────────────
+training:
+  epochs: 30
+  batch_size: 32
+  amp: true                       # automatic mixed precision
+
+  # Loss
+  loss:
+    plant_weight: 1.0
+    disease_weight: 1.0
+    label_smoothing: 0.1
+    focal_gamma: 0.0              # 0 = standard CE; >0 = focal loss
+
+  # Optimizer (AdamW)
+  optimizer:
+    lr: 1.0e-3
+    weight_decay: 1.0e-2
+    betas: [0.9, 0.999]
+
+  # Layer-wise LR decay (LLRD)
+  llrd:
+    enabled: true
+    decay_rate: 0.75              # multiply LR by this per layer group (stem → head)
+
+  # Scheduler (OneCycleLR)
+  scheduler:
+    name: onecycle
+    max_lr: 1.0e-3
+    pct_start: 0.3
+    div_factor: 25.0
+    final_div_factor: 1.0e4
+
+  # Class imbalance
+  sampler:
+    name: default                 # "default" | "sqrt_freq"
+
+  # Checkpointing
+  checkpoint:
+    save_dir: /content/drive/MyDrive/MDS11/checkpoints
+    monitor: val_combined_acc     # metric to track for best model
+    mode: max
+
+# ── Compute budget tracking ────────────────────────────────────────────────
+# 1 CU = 1 A100-hour on Colab. Estimate: 1 epoch ≈ 0.25–0.5 CU on G4/T4.
+# engine.py logs cu_used per run; update cu_budget_remaining in W&B summary.
+budget:
+  cu_budget_total: 400
+  cu_estimate_per_epoch: 0.3     # update after first run

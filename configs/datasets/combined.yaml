@@ -1,0 +1,39 @@
+# Unified dataset config — all experiments use this
+data:
+  root: /content/drive/MyDrive/MDS11
+  splits_file: data/splits.json
+  mapping_file: data/dataset_mapping.json
+
+  # Source datasets
+  sources:
+    plantvillage:
+      path: PlantVillage               # relative to data.root
+      segmented: true                  # pure black backgrounds — mask extraction trivial
+      include: true
+    plantwild:
+      path: PlantWild                  # relative to data.root
+      segmented: false
+      include: true                    # revisit after Phase 1.2 audit
+      # filter: leaf_dominant_only     # uncomment if audit shows >10% non-leaf
+
+  # Hold-out test sets (NEVER used for training or validation)
+  test_sets:
+    lab:
+      path: PlantVillage_holdout
+      description: "PlantVillage holdout — easy, lab-controlled"
+    field:
+      path: PlantWild_holdout
+      description: "PlantWild holdout — medium difficulty, field conditions"
+    wild:
+      path: PlantDoc
+      description: "PlantDoc — hard OOD benchmark, never seen during training"
+
+  # Split ratios (applied to train pool = PlantVillage + PlantWild filtered)
+  split:
+    train: 0.80
+    val: 0.10
+    test_lab: 0.05                     # from PlantVillage
+    test_field: 0.05                   # from PlantWild
+
+  num_workers: 4
+  pin_memory: true
