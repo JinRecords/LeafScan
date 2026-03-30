@@ -1,17 +1,42 @@
-import { ref as dbRef, push, get, child } from 'firebase/database'
-import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
+import { ref as dbRef, push, get, child, remove } from 'firebase/database'
+import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage'
 import { db, storage } from '../firebase'
 
 /**
+ * Generate a random 32-character alphanumeric string.
+ */
+function randomId(length = 32) {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+    let result = ''
+    const array = new Uint8Array(length)
+    crypto.getRandomValues(array)
+    for (let i = 0; i < length; i++) {
+        result += chars[array[i] % chars.length]
+    }
+    return result
+}
+
+/**
+ * Generate a filename in the spec format: username-Random32AlphaNum.ext
+ * @param {string} username
+ * @param {string} originalName — original file name (for extension)
+ * @returns {string}
+ */
+export function generateFilename(username, originalName) {
+    const ext = originalName?.split('.').pop() || 'jpg'
+    return `${username}-${randomId()}.${ext}`
+}
+
+/**
  * Upload an image file to Firebase Storage.
- * @param {string} userId
+ * Uses the spec filename format.
+ *
+ * @param {string} filename — e.g. "jin-a1b2c3...p6.jpg"
  * @param {File} file — the image file
  * @returns {string} the download URL
  */
-export async function uploadImageToStorage(userId, file) {
-    const timestamp = Date.now()
-    const ext = file.name?.split('.').pop() || 'jpg'
-    const path = `scans/${userId}/${timestamp}.${ext}`
+export async function uploadImageToStorage(filename, file) {
+    const path = `scans/${filename}`
     const fileRef = storageRef(storage, path)
 
     await uploadBytes(fileRef, file)
@@ -21,8 +46,9 @@ export async function uploadImageToStorage(userId, file) {
 
 /**
  * Save a scan result to Firebase Realtime Database.
+ *
  * @param {string} userId
- * @param {{ disease: string, confidence: number, uncertainty: number, imageUrl: string, recommendations?: string }} scanData
+ * @param {object} scanData — { filename, imageUrl, plant: {...}, disease: {...}, timestamp }
  * @returns {string} the new scan key
  */
 export async function saveScan(userId, scanData) {
@@ -37,7 +63,7 @@ export async function saveScan(userId, scanData) {
 /**
  * Get all scans for a user, sorted newest-first.
  * @param {string} userId
- * @returns {Array<{ id: string, disease: string, confidence: number, uncertainty: number, imageUrl: string, createdAt: string }>}
+ * @returns {Array}
  */
 export async function getScans(userId) {
     const snapshot = await get(child(dbRef(db), `users/${userId}/scans`))
@@ -58,4 +84,25 @@ export async function getScan(userId, scanId) {
     const snapshot = await get(child(dbRef(db), `users/${userId}/scans/${scanId}`))
     if (!snapshot.exists()) return null
     return { id: scanId, ...snapshot.val() }
+}
+
+/**
+ * Delete a scan: remove from RTDB and delete image from Storage.
+ * @param {string} userId
+ * @param {string} scanId
+ * @param {string} filename — the storage filename (e.g. "jin-abc123.jpg")
+ */
+export async function deleteScan(userId, scanId, filename) {
+    // Remove from RTDB
+    await remove(dbRef(db, `users/${userId}/scans/${scanId}`))
+
+    // Delete image from Storage
+    if (filename) {
+        try {
+            const fileRef = storageRef(storage, `scans/${filename}`)
+            await deleteObject(fileRef)
+        } catch (e) {
+            console.warn('Could not delete image from storage:', e)
+        }
+    }
 }

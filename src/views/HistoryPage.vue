@@ -17,6 +17,7 @@
         v-for="scan in scans"
         :key="scan.id"
         :scan="scan"
+        @deleted="handleDeleted"
       />
     </div>
   </div>
@@ -31,6 +32,10 @@ import ScanCard from '../components/ScanCard.vue'
 const authStore = useAuthStore()
 const scans = ref([])
 const loading = ref(true)
+
+function handleDeleted(scanId) {
+  scans.value = scans.value.filter(s => s.id !== scanId)
+}
 
 onMounted(async () => {
   try {
