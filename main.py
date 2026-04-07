@@ -1,53 +1,92 @@
+import os
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, HttpUrl
-from model import leaf_model  # Importing your separate model.py
-from datetime import datetime
+from pydantic import BaseModel
+from typing import List
 
-app = FastAPI(title="LeafScan API")
+app = FastAPI(title="LeafScan Gateway")
 
-# --- 1. CORS CONFIGURATION ---
+# Restirct the origins
+origins = [
+    'https://leafscan.web.app',
+    'https://leafscan.firebaseapp.com',
+    'https://leafscan-f2620.web.app',
+    'https://leafscan-f2620.firebaseapp.com',
+    'http://localhost:5173',   # Vite dev server
+    'http://localhost:3000',
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=origins,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# --- 2. API MODELS ---
+MODEL_SERVICE_URL = os.getenv("MODEL_SERVICE_URL", "http://localhost:8081")
+
+# API Spec
+
+class TopKResult(BaseModel):
+    label: str
+    confidence: float
+
+class ClassificationResult(BaseModel):
+    label: str
+    confidence: float
+    top_k: List[TopKResult]
+
 class LeafScanRequest(BaseModel):
-    image_url: HttpUrl
+    image_url: str
     filename: str
     timestamp: str
 
-# --- 3. THE POST ENDPOINT (For the Vue.js App) ---
-@app.post("/predict")
-async def predict(request: LeafScanRequest):
+class LeafScanResponse(BaseModel):
+    filename: str
+    timestamp: str
+    plant: ClassificationResult
+    disease: ClassificationResult
+
+# Endpoints
+
+@app.get("/health")
+async def health_check():
+    """Checks if the gateway and the downstream model service are alive."""
     try:
-        # Passes the frontend data to the model
-        result = await leaf_model.predict(
-            image_url=str(request.image_url), 
-            filename=request.filename
-        )
-        return result
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(f"{MODEL_SERVICE_URL}/health")
+            model_status = resp.json()
+        return {"status": "online", "model_service": model_status}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        return {"status": "degraded", "error": f"Model service unreachable: {str(e)}"}
 
-# --- 4. THE GET ENDPOINT (For Browser Testing) ---
-@app.get("/test-predict")
-async def test_predict():
+@app.post("/predict", response_model=LeafScanResponse)
+async def predict(request: LeafScanRequest):
     """
-    Visit http://localhost:8080/test-predict in your browser 
-    to trigger a dummy run with your specific Firebase data.
+    Proxies the prediction request to the internal Model Service sidecar.
     """
-    test_data = {
-        "image_url": "https://firebasestorage.googleapis.com/v0/b/leafscan-f2620.firebasestorage.app/o/leaf-55859_1920-e1573817301194.jpg?alt=media&token=84602fb1-ffa9-4f21-9871-b58fdde10d36",
-        "filename": "leaf-55859_1920-e1573817301194.jpg",
-        "timestamp": datetime.utcnow().isoformat() + "Z"
-    }
-    
-    return test_data
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            # Forwarding the spec-compliant payload
+            response = await client.post(
+                f"{MODEL_SERVICE_URL}/predict",
+                json=request.dict(), # Sends image_url, filename, and timestamp
+            )
+            response.raise_for_status()
+            model_result = response.json()
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8080)
+        return LeafScanResponse(
+            filename=request.filename,
+            timestamp=model_result.get('timestamp', request.timestamp),
+            plant=model_result['plant'],
+            disease=model_result['disease']
+        )
+
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail='Model inference timed out')
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=502, detail=f'Model service error: {e.response.text}')
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f'Internal Gateway Error: {str(e)}')
