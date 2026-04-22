@@ -94,15 +94,18 @@ def main(cfg: DictConfig) -> None:
     )
 
     ckpt_path = cfg.resume_from if cfg.resume_from else None
-    trainer.fit(model, datamodule=dm, ckpt_path=ckpt_path)
+    fit_kwargs = {"ckpt_path": ckpt_path} if ckpt_path else {}
+    if ckpt_path:
+        fit_kwargs["weights_only"] = False
+    trainer.fit(model, datamodule=dm, **fit_kwargs)
 
     best_ckpt = trainer.checkpoint_callback.best_model_path if trainer.checkpoint_callback else None
     if best_ckpt:
         print(f"[train] best checkpoint: {best_ckpt}")
-        # Pass ckpt_path="best" so Lightning uses its recorded best; if the file
-        # was saved by an older version it will still go through our safe
-        # hparams-as-dict path. `map_location='cpu'` avoids device mismatches.
-        trainer.test(model, datamodule=dm, ckpt_path=best_ckpt)
+        # weights_only=False because Lightning callbacks serialize numpy scalars
+        # and OmegaConf types that torch>=2.6 won't allowlist by default.
+        # Safe: we just wrote this checkpoint ourselves.
+        trainer.test(model, datamodule=dm, ckpt_path=best_ckpt, weights_only=False)
         if cfg.wandb.enabled and logger:
             log_checkpoint_artifact(trainer, logger.experiment, best_ckpt, name="best")
     else:
