@@ -1,0 +1,37 @@
+# Hydra config for `python -m src.cli.clean`.
+defaults:
+  - _self_
+
+seed: 42
+
+paths:
+  raw: data/raw
+  interim: data/interim
+  processed: data/processed
+  label_mapping: configs/data/label_mapping.yaml
+  pathogen_mapping: configs/data/pathogen_mapping.yaml
+
+# Subset of stages to run. Use the CLI override:
+#   python -m src.cli.clean stages='[3,4]'
+stages: [1, 2, 3, 4, 5, 6]
+
+dedup:
+  hamming_threshold: 4         # 0 = exact match only
+  hash_size: 8                 # pHash bits-per-side (default 8 -> 64-bit hash)
+  source_priority: [plantvillage, plantdoc, plantwild]   # earlier = kept
+
+threshold:
+  min_images_per_class: 100
+
+split:
+  ratios: { train: 0.8, val: 0.1, test: 0.1 }
+  small_class_ratios: { train: 0.6, val: 0.2, test: 0.2 }
+  small_class_cutoff: 30
+  min_test_per_class: 10
+  min_test_small_class: 5
+
+wandb:
+  enabled: false
+  project: leafscan
+  entity: null
+  run_name: clean

@@ -1,0 +1,40 @@
+# Data and artifacts
+data/
+artifacts/
+wandb/
+outputs/
+multirun/
+lightning_logs/
+
+# Secrets
+.env
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Virtualenvs
+.venv/
+venv/
+env/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Large binary model weights (tracked via wandb artifacts)
+*.pth
+*.pt
+*.ckpt
+!weights/.gitkeep
