@@ -54,38 +54,81 @@ def reset_dir(path: str | os.PathLike) -> Path:
 _NAME_NORMALIZE_RE = re.compile(r"[_\-\s]+")
 _PUNCT_DROP_RE = re.compile(r"[,\.\'\"\(\)]")
 
+# Multi-word plant names. Order matters only insofar as we match longest-first
+# below, so adding a longer name that contains a shorter one is safe.
+KNOWN_MULTI_WORD_PLANTS: tuple[str, ...] = (
+    "bell pepper",
+    "sweet potato",
+)
+
+# Real diseases whose canonical name happens to start with "leaf_". These must
+# NOT be stripped by the PlantDoc "leaf_" cleanup below.
+KNOWN_LEAF_DISEASES: frozenset[str] = frozenset({
+    "leaf_spot", "leaf_mold", "leaf_blight", "leaf_curl",
+    "leaf_scorch", "leaf_rust", "leaf_streak",
+})
+
 
 def _norm_token(s: str) -> str:
     return _NAME_NORMALIZE_RE.sub("_", s.strip()).strip("_")
 
 
+def _split_plant_disease(s: str) -> tuple[str, str]:
+    """Split a normalized lowercase folder name into (plant_raw, disease_raw)."""
+    if "___" in s:
+        return tuple(s.split("___", 1))  # PlantVillage convention
+
+    # Match longest known multi-word plant prefix first.
+    for plant in sorted(KNOWN_MULTI_WORD_PLANTS, key=len, reverse=True):
+        if s == plant:
+            return plant, "healthy"
+        if s.startswith(plant + " ") or s.startswith(plant + "_") or s.startswith(plant + "-"):
+            return plant, s[len(plant):].strip(" _-") or "healthy"
+
+    # Fallback: split on first space/hyphen.
+    parts = re.split(r"\s*-\s*|\s+", s, maxsplit=1)
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    return parts[0], "healthy"
+
+
+def _clean_plantdoc_leaf_artifacts(disease: str) -> str:
+    """PlantDoc folder names use "leaf" as a noun; strip when not part of a real disease."""
+    if disease == "leaf":
+        return "healthy"
+    # Trailing "_leaf" is always a noun artifact (no real disease ends in "_leaf").
+    if disease.endswith("_leaf"):
+        return disease[:-5]
+    # Leading "leaf_" is a noun artifact UNLESS it's part of a known leaf disease.
+    if disease.startswith("leaf_") and disease not in KNOWN_LEAF_DISEASES:
+        return disease[5:]
+    return disease
+
+
 def standardize_class_name(raw: str) -> tuple[str, str]:
     """Convert a raw dataset folder name to (plant, disease) tokens.
 
-    Rules (per README Stage 1):
+    Rules:
       - Lowercase, drop punctuation
-      - Split plant/disease on '___' (PlantVillage convention) or first hyphen/space
+      - Split plant/disease on '___' (PlantVillage), known multi-word plant prefix,
+        or first whitespace/hyphen
       - Collapse internal whitespace/hyphens to single '_'
       - Strip redundant plant prefix from disease
+      - Strip PlantDoc "leaf" artifacts (e.g. "apple_leaf" -> healthy,
+        "tomato_leaf_late_blight" -> "late_blight")
       - Empty disease becomes 'healthy'
     """
     s = _PUNCT_DROP_RE.sub("", raw.strip().lower())
-
-    if "___" in s:
-        plant_raw, disease_raw = s.split("___", 1)
-    else:
-        # PlantDoc-style: "Apple Scab Leaf" -> split on first space/hyphen
-        parts = re.split(r"\s*-\s*|\s+", s, maxsplit=1)
-        if len(parts) == 2:
-            plant_raw, disease_raw = parts
-        else:
-            plant_raw, disease_raw = parts[0], "healthy"
+    plant_raw, disease_raw = _split_plant_disease(s)
 
     plant = _norm_token(plant_raw)
     disease = _norm_token(disease_raw)
 
     if disease.startswith(plant + "_"):
         disease = disease[len(plant) + 1:]
+
+    disease = _clean_plantdoc_leaf_artifacts(disease)
+
     if not disease or disease == plant:
         disease = "healthy"
     return plant, disease

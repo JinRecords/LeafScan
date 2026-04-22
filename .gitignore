@@ -1,5 +1,7 @@
 # Data and artifacts
 data/raw
+data/processed
+data/interim
 artifacts/
 wandb/
 outputs/
