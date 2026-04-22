@@ -1,0 +1,23 @@
+# Stage 2 mapping table. Edit freely; the cleaning pipeline reloads this every run.
+#
+# Three sections:
+#   plant_aliases  — rename a plant token (applied first, before merges)
+#   plant_merges   — move an entire (plant, disease) folder under a different (plant, disease)
+#   disease_aliases — rename a disease token (applied after merges)
+#
+# Format note: keys/values are LOWERCASED, with disease tokens using underscores
+# (matching stage1 output: "<plant> <disease_with_underscores>").
+
+plant_aliases:
+  soyabean: soybean
+  grapevine: grape
+
+plant_merges:
+  # source "plant/disease": target "plant/disease"
+  "orange/citrus_greening": "citrus/greening_disease"
+  "grapevine/leafroll_disease": "grape/leafroll_disease"
+
+disease_aliases:
+  septoria_leafspot: septoria_leaf_spot
+  early_blight: early_blight
+  late_blight: late_blight

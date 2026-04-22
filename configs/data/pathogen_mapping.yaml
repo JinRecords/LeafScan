@@ -1,0 +1,39 @@
+# Pathogen-type mapping, keyed by lowercased disease common name (with underscores).
+# TODO: manual curation. Pipeline ships with this stub and emits "unknown" for
+# anything not present, with a single warning per stage6 run.
+#
+# Allowed values: fungal, bacterial, viral, healthy, pest, abiotic, oomycete
+
+healthy: healthy
+
+# Fungal
+scab: fungal
+black_rot: fungal
+rust: fungal
+cedar_apple_rust: fungal
+powdery_mildew: fungal
+septoria_leaf_spot: fungal
+leaf_mold: fungal
+target_spot: fungal
+early_blight: fungal
+gray_leaf_spot: fungal
+common_rust: fungal
+northern_leaf_blight: fungal
+isariopsis_leaf_spot: fungal
+black_measles: fungal
+leaf_scorch: fungal
+
+# Oomycete
+late_blight: oomycete
+
+# Bacterial
+bacterial_spot: bacterial
+greening_disease: bacterial
+
+# Viral
+mosaic_virus: viral
+yellow_leaf_curl_virus: viral
+leafroll_disease: viral
+
+# Pest
+spider_mites_two_spotted_spider_mite: pest
