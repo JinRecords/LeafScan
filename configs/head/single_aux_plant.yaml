@@ -1,0 +1,2 @@
+type: single_aux_plant
+aux_loss_weight: 0.1

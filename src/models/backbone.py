@@ -1,0 +1,21 @@
+"""timm backbone wrapper exposing pooled features."""
+from __future__ import annotations
+
+import timm
+import torch.nn as nn
+
+
+def build_backbone(cfg_model) -> tuple[nn.Module, int]:
+    """Returns (feature_extractor, feature_dim).
+
+    `feature_extractor(x)` returns a (B, feature_dim) pooled embedding.
+    """
+    model = timm.create_model(
+        cfg_model.name,
+        pretrained=bool(cfg_model.pretrained),
+        num_classes=0,      # drop timm's classifier
+        global_pool="avg",  # (B, C) output
+        drop_rate=float(cfg_model.get("drop_rate", 0.0)),
+        drop_path_rate=float(cfg_model.get("drop_path_rate", 0.0)),
+    )
+    return model, model.num_features

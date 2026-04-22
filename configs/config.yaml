@@ -1,0 +1,49 @@
+# Top-level training config. Compose via Hydra CLI overrides:
+#   python -m src.cli.train model=convnext_v2 aug=cutmix head=two_head imbalance=logit_adjustment
+defaults:
+  - model: resnet50
+  - aug: baseline
+  - head: single
+  - imbalance: plain_ce
+  - data: default
+  - _self_
+
+seed: 42
+experiment_name: ???   # required at CLI: experiment_name=<name>
+project: leafscan
+
+trainer:
+  max_epochs: 30
+  precision: "16-mixed"
+  accumulate_grad_batches: 1
+  gradient_clip_val: 1.0
+  log_every_n_steps: 20
+  deterministic: false
+  early_stopping:
+    monitor: val/macro_f1
+    mode: max
+    patience: 7
+
+optimizer:
+  name: adamw
+  lr: 1e-3
+  weight_decay: 0.05
+
+scheduler:
+  name: cosine
+  warmup_epochs: 3
+
+wandb:
+  enabled: true
+  project: leafscan
+  entity: null
+  log_model: true       # upload best checkpoint as an artifact
+  watch_gradients: false
+  run_id: null          # set to resume an existing run
+
+checkpoint:
+  dirpath: weights
+  save_top_k: 1
+  every_n_epochs: 5     # periodic save regardless of improvement (Colab-safe)
+
+resume_from: null       # wandb artifact ref or local .ckpt path

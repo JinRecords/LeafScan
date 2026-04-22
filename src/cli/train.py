@@ -1,0 +1,110 @@
+"""Training entry point.
+
+Usage:
+    python -m src.cli.train experiment_name=exp01_rn50_baseline
+    python -m src.cli.train experiment_name=exp04 model=convnext_v2 aug=heavy_albumentations \\
+        head=two_head imbalance=class_weighted_ce trainer.max_epochs=50
+    python -m src.cli.train experiment_name=smoke trainer.max_epochs=1   # smoke test
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import hydra
+import pytorch_lightning as pl
+from dotenv import load_dotenv
+from omegaconf import DictConfig, OmegaConf
+from pytorch_lightning.callbacks import EarlyStopping, LearningRateMonitor, ModelCheckpoint
+from pytorch_lightning.loggers import WandbLogger
+
+from src.data.datamodule import LeafScanDataModule
+from src.models.lightning_module import LeafScanLitModule
+from src.utils.wandb_logging import log_checkpoint_artifact
+
+
+def _build_callbacks(cfg: DictConfig) -> list[pl.Callback]:
+    ckpt_dir = Path(cfg.checkpoint.dirpath) / cfg.experiment_name
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    cbs: list[pl.Callback] = [
+        ModelCheckpoint(
+            dirpath=str(ckpt_dir),
+            filename="best-{epoch:02d}-{val/macro_f1:.4f}",
+            monitor=cfg.trainer.early_stopping.monitor,
+            mode=cfg.trainer.early_stopping.mode,
+            save_top_k=int(cfg.checkpoint.save_top_k),
+            save_last=True,
+            auto_insert_metric_name=False,
+        ),
+        EarlyStopping(
+            monitor=cfg.trainer.early_stopping.monitor,
+            mode=cfg.trainer.early_stopping.mode,
+            patience=int(cfg.trainer.early_stopping.patience),
+        ),
+        LearningRateMonitor(logging_interval="epoch"),
+    ]
+    return cbs
+
+
+def _build_logger(cfg: DictConfig) -> WandbLogger | bool:
+    if not cfg.wandb.enabled:
+        return False
+    return WandbLogger(
+        project=cfg.wandb.project,
+        entity=cfg.wandb.entity,
+        name=cfg.experiment_name,
+        id=cfg.wandb.run_id,
+        log_model=bool(cfg.wandb.log_model),
+        save_dir="artifacts",
+    )
+
+
+@hydra.main(version_base=None, config_path="../../configs", config_name="config")
+def main(cfg: DictConfig) -> None:
+    load_dotenv()
+    if cfg.experiment_name in (None, "???"):
+        raise ValueError("experiment_name=<name> is required (see README).")
+
+    print("[train] config:")
+    print(OmegaConf.to_yaml(cfg))
+
+    pl.seed_everything(int(cfg.seed), workers=True)
+
+    dm = LeafScanDataModule(cfg)
+    dm.setup("fit")
+
+    import numpy as np
+    train_counts = dm.train_ds.class_counts_single().astype(np.int64)
+
+    model = LeafScanLitModule(cfg, dm.label_schema, train_counts)
+
+    logger = _build_logger(cfg)
+    if cfg.wandb.enabled and cfg.wandb.watch_gradients and logger:
+        logger.watch(model, log="gradients", log_freq=100)
+
+    trainer = pl.Trainer(
+        max_epochs=int(cfg.trainer.max_epochs),
+        precision=cfg.trainer.precision,
+        accumulate_grad_batches=int(cfg.trainer.accumulate_grad_batches),
+        gradient_clip_val=float(cfg.trainer.gradient_clip_val),
+        log_every_n_steps=int(cfg.trainer.log_every_n_steps),
+        deterministic=bool(cfg.trainer.deterministic),
+        callbacks=_build_callbacks(cfg),
+        logger=logger,
+        default_root_dir="artifacts",
+    )
+
+    ckpt_path = cfg.resume_from if cfg.resume_from else None
+    trainer.fit(model, datamodule=dm, ckpt_path=ckpt_path)
+
+    best_ckpt = trainer.checkpoint_callback.best_model_path if trainer.checkpoint_callback else None
+    if best_ckpt:
+        print(f"[train] best checkpoint: {best_ckpt}")
+        trainer.test(model, datamodule=dm, ckpt_path=best_ckpt)
+        if cfg.wandb.enabled and logger:
+            log_checkpoint_artifact(trainer, logger.experiment, best_ckpt, name="best")
+    else:
+        trainer.test(model, datamodule=dm)
+
+
+if __name__ == "__main__":
+    main()

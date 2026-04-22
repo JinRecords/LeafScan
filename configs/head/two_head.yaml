@@ -1,0 +1,3 @@
+type: two_head
+plant_loss_weight: 0.5
+disease_loss_weight: 0.5
