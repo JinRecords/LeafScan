@@ -1,4 +1,4 @@
 processed_root: data/processed
 batch_size: 64
-num_workers: 4
+num_workers: 2
 image_size: 224

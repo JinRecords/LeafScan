@@ -118,11 +118,12 @@ class LeafScanLitModule(pl.LightningModule):
         y_plant = batch["y_plant"]
         y_disease = batch["y_disease"]
 
+        bs = x.size(0)
         if self._cutmix is not None and self.head_type == "single":
             x, y_single = self._cutmix(x, y_single)  # y_single becomes soft targets
             logits = self(x)["single"]
             loss = F.cross_entropy(logits, y_single)
-            self.log("train/loss", loss, prog_bar=True, on_step=False, on_epoch=True)
+            self.log("train/loss", loss, prog_bar=True, on_step=False, on_epoch=True, batch_size=bs)
             return loss
 
         out = self(x)
@@ -136,11 +137,13 @@ class LeafScanLitModule(pl.LightningModule):
             wd = float(self.cfg.head.get("disease_loss_weight", 0.5))
             loss = wp * self.loss_plant(out["plant"], y_plant) + wd * self.loss_disease(out["disease"], y_disease)
 
-        self.log("train/loss", loss, prog_bar=True, on_step=False, on_epoch=True)
+        self.log("train/loss", loss, prog_bar=True, on_step=False, on_epoch=True, batch_size=bs)
         return loss
 
     def _eval_step(self, batch, preds_buf, tgts_buf, srcs_buf, prefix: str) -> None:
-        out = self(batch["image"])
+        x = batch["image"]
+        bs = x.size(0)
+        out = self(x)
         y_single = batch["y_single"]
         preds = self._single_pred_from_outputs(out)
         preds_buf.append(preds.detach().cpu())
@@ -152,7 +155,7 @@ class LeafScanLitModule(pl.LightningModule):
             loss = self.loss_plant(out["plant"], batch["y_plant"]) + self.loss_disease(out["disease"], batch["y_disease"])
         else:
             loss = self.loss_single(out["single"], y_single)
-        self.log(f"{prefix}/loss", loss, on_step=False, on_epoch=True, prog_bar=(prefix == "val"))
+        self.log(f"{prefix}/loss", loss, on_step=False, on_epoch=True, prog_bar=(prefix == "val"), batch_size=bs)
 
     def validation_step(self, batch, _: int) -> None:
         self._eval_step(batch, self._val_preds, self._val_targets, self._val_sources, "val")
