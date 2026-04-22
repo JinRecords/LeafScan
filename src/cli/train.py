@@ -99,6 +99,9 @@ def main(cfg: DictConfig) -> None:
     best_ckpt = trainer.checkpoint_callback.best_model_path if trainer.checkpoint_callback else None
     if best_ckpt:
         print(f"[train] best checkpoint: {best_ckpt}")
+        # Pass ckpt_path="best" so Lightning uses its recorded best; if the file
+        # was saved by an older version it will still go through our safe
+        # hparams-as-dict path. `map_location='cpu'` avoids device mismatches.
         trainer.test(model, datamodule=dm, ckpt_path=best_ckpt)
         if cfg.wandb.enabled and logger:
             log_checkpoint_artifact(trainer, logger.experiment, best_ckpt, name="best")

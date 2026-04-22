@@ -15,6 +15,7 @@ import pytorch_lightning as pl
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from omegaconf import OmegaConf
 
 from src.losses import build_loss
 from src.losses.logit_adjustment import LogitAdjustedCE
@@ -32,7 +33,12 @@ from src.utils.metrics import (
 class LeafScanLitModule(pl.LightningModule):
     def __init__(self, cfg, label_schema: dict, train_class_counts: np.ndarray) -> None:
         super().__init__()
-        self.save_hyperparameters(ignore=["label_schema", "train_class_counts"])
+        # Store cfg as a plain dict in hparams so checkpoints load cleanly under
+        # torch>=2.6 `weights_only=True` (DictConfig is not a safe global).
+        self.save_hyperparameters(
+            {"cfg": OmegaConf.to_container(cfg, resolve=True)},
+            ignore=["label_schema", "train_class_counts"],
+        )
         self.cfg = cfg
         self.label_schema = label_schema
         self.train_class_counts = train_class_counts
