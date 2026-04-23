@@ -193,11 +193,12 @@ class LeafScanLitModule(pl.LightningModule):
             self.log(f"{prefix}/macro_f1__{src}", f1)
 
         # Rich tables / plots (wandb only). Per-class table every val + test;
-        # confusion matrix at test only (heavier).
+        # confusion diagnostics at test only.
         if _is_wandb_logger(self.logger):
             self._log_per_class_table(preds, targets, sources, prefix)
             if prefix == "test":
-                self._log_confusion_matrix(preds, targets)
+                self._log_top_confused_pairs(preds, targets, top_k=30)
+                self._log_plant_confusion_matrix(preds, targets)
 
         preds_buf.clear()
         tgts_buf.clear()
@@ -235,19 +236,83 @@ class LeafScanLitModule(pl.LightningModule):
             {f"{prefix}/per_class_metrics": table, "epoch": int(self.current_epoch)}
         )
 
-    def _log_confusion_matrix(self, preds: torch.Tensor, targets: torch.Tensor) -> None:
+    def _log_top_confused_pairs(
+        self, preds: torch.Tensor, targets: torch.Tensor, top_k: int = 30,
+    ) -> None:
+        """Top-K (true_class, pred_class) misclassification pairs by count.
+
+        Far more useful than a 60x60 confusion matrix: directly answers
+        "which mistakes is the model making most often?".
+        """
         import wandb
-        # wandb's interactive confusion matrix; class_names indexes preds/targets.
+        p = preds.cpu().numpy()
+        t = targets.cpu().numpy()
+        wrong = p != t
+        if not wrong.any():
+            return
+
+        # Count each (true, pred) pair.
+        n = self.num_single
+        true_w = t[wrong]
+        pred_w = p[wrong]
+        flat = true_w.astype(np.int64) * n + pred_w.astype(np.int64)
+        codes, counts = np.unique(flat, return_counts=True)
+        order = np.argsort(-counts)[:top_k]
+
+        # Per-class support so we can express the mistake as a fraction of true class.
+        support = np.bincount(t, minlength=n)
+
+        cols = ["true_class", "pred_class", "count", "frac_of_true_support",
+                "true_support", "same_plant"]
+        rows = []
+        for i in order:
+            code = codes[i]
+            true_id, pred_id = int(code // n), int(code % n)
+            true_name = self._single_names[true_id]
+            pred_name = self._single_names[pred_id]
+            same_plant = true_name.split(" ", 1)[0] == pred_name.split(" ", 1)[0]
+            sup = int(support[true_id])
+            rows.append([
+                true_name, pred_name, int(counts[i]),
+                float(counts[i] / max(sup, 1)),
+                sup, bool(same_plant),
+            ])
+
+        try:
+            self.logger.experiment.log({
+                "test/top_confused_pairs": wandb.Table(columns=cols, data=rows),
+            })
+        except Exception as e:
+            print(f"[wandb] top confused pairs log failed: {e}")
+
+    def _log_plant_confusion_matrix(self, preds: torch.Tensor, targets: torch.Tensor) -> None:
+        """Plant-level confusion matrix (~12 plants instead of 60+ classes).
+
+        Reveals whether errors are within-plant (disease confusion) or
+        cross-plant (the harder failure mode).
+        """
+        import wandb
+        plant_to_idx = self.label_schema["plant"]
+        idx_to_plant = sorted(plant_to_idx, key=lambda k: plant_to_idx[k])
+
+        # Map every single-class id to its plant id.
+        single_to_plant = np.zeros(self.num_single, dtype=np.int64)
+        for cls_name, cid in self.label_schema["single"].items():
+            plant = cls_name.partition(" ")[0]
+            single_to_plant[cid] = plant_to_idx.get(plant, 0)
+
+        p_plant = single_to_plant[preds.cpu().numpy()]
+        t_plant = single_to_plant[targets.cpu().numpy()]
         try:
             cm = wandb.plot.confusion_matrix(
-                y_true=targets.cpu().numpy(),
-                preds=preds.cpu().numpy(),
-                class_names=self._single_names,
-                title="Test confusion matrix",
+                y_true=t_plant,
+                preds=p_plant,
+                class_names=idx_to_plant,
+                title="Test confusion matrix (plant-level)",
             )
-            self.logger.experiment.log({"test/confusion_matrix": cm})
+            self.logger.experiment.log({"test/plant_confusion_matrix": cm})
         except Exception as e:
-            print(f"[wandb] confusion matrix log failed: {e}")
+            print(f"[wandb] plant confusion matrix log failed: {e}")
 
     def on_fit_start(self) -> None:
         # One-shot: log the label space so the run is self-describing.
