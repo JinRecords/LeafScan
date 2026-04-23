@@ -12,6 +12,7 @@ from pathlib import Path
 
 import hydra
 import pytorch_lightning as pl
+import torch
 from dotenv import load_dotenv
 from omegaconf import DictConfig, OmegaConf
 from pytorch_lightning.callbacks import EarlyStopping, LearningRateMonitor, ModelCheckpoint
@@ -68,6 +69,9 @@ def main(cfg: DictConfig) -> None:
     print(OmegaConf.to_yaml(cfg))
 
     pl.seed_everything(int(cfg.seed), workers=True)
+    # Tensor Cores: enable TF32 for f32 matmuls. Roughly 2-3x speedup on
+    # Ampere/Hopper, no measurable accuracy loss for vision training.
+    torch.set_float32_matmul_precision("high")
 
     dm = LeafScanDataModule(cfg)
     dm.setup("fit")
