@@ -192,13 +192,10 @@ class LeafScanLitModule(pl.LightningModule):
         for src, f1 in per_source_macro_f1(preds, targets, sources, n_cls).items():
             self.log(f"{prefix}/macro_f1__{src}", f1)
 
-        # Rich tables / plots (wandb only). Per-class table every val + test;
-        # confusion diagnostics at test only.
-        if _is_wandb_logger(self.logger):
+        # Rich tables / plots (wandb only) at test only — keeps val epochs cheap.
+        if _is_wandb_logger(self.logger) and prefix == "test":
             self._log_per_class_table(preds, targets, sources, prefix)
-            if prefix == "test":
-                self._log_top_confused_pairs(preds, targets, top_k=30)
-                self._log_plant_confusion_matrix(preds, targets)
+            self._log_top_confused_pairs(preds, targets, top_k=30)
 
         preds_buf.clear()
         tgts_buf.clear()
@@ -285,34 +282,6 @@ class LeafScanLitModule(pl.LightningModule):
         except Exception as e:
             print(f"[wandb] top confused pairs log failed: {e}")
 
-    def _log_plant_confusion_matrix(self, preds: torch.Tensor, targets: torch.Tensor) -> None:
-        """Plant-level confusion matrix (~12 plants instead of 60+ classes).
-
-        Reveals whether errors are within-plant (disease confusion) or
-        cross-plant (the harder failure mode).
-        """
-        import wandb
-        plant_to_idx = self.label_schema["plant"]
-        idx_to_plant = sorted(plant_to_idx, key=lambda k: plant_to_idx[k])
-
-        # Map every single-class id to its plant id.
-        single_to_plant = np.zeros(self.num_single, dtype=np.int64)
-        for cls_name, cid in self.label_schema["single"].items():
-            plant = cls_name.partition(" ")[0]
-            single_to_plant[cid] = plant_to_idx.get(plant, 0)
-
-        p_plant = single_to_plant[preds.cpu().numpy()]
-        t_plant = single_to_plant[targets.cpu().numpy()]
-        try:
-            cm = wandb.plot.confusion_matrix(
-                y_true=t_plant,
-                preds=p_plant,
-                class_names=idx_to_plant,
-                title="Test confusion matrix (plant-level)",
-            )
-            self.logger.experiment.log({"test/plant_confusion_matrix": cm})
-        except Exception as e:
-            print(f"[wandb] plant confusion matrix log failed: {e}")
 
     def on_fit_start(self) -> None:
         # One-shot: log the label space so the run is self-describing.
