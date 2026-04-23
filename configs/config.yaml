@@ -26,7 +26,7 @@ trainer:
 
 optimizer:
   name: adamw
-  lr: 1e-3
+  lr: 2e-3        # tuned for batch_size=256 on H100; halve if you cut batch in half
   weight_decay: 0.05
 
 scheduler:
