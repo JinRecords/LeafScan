@@ -3,9 +3,9 @@
 ## Phase 1: Dataset Ready
 - [x] Implement cleaning stages 1-6
 - [x] Apply mapping fixes from stage2_audit review
-- [ ] Run full cleaning pipeline
-- [ ] Review class_distribution.csv
-- [ ] Confirm splits.json and label_schema.json generate correctly
+- [x] Run full cleaning pipeline
+- [x] Review class_distribution.csv
+- [x] Confirm splits.json and label_schema.json generate correctly
 
 ## Phase 2: Pipeline Validation
 - [ ] Experiment 01: resnet50 + baseline aug + single head + plain_ce (10 epochs)

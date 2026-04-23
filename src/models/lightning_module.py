@@ -8,6 +8,7 @@ mapped back through `label_schema` — the DataModule exposes a precomputed
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -24,10 +25,15 @@ from src.models.heads import build_head
 from src.utils.metrics import (
     balanced_accuracy,
     macro_f1,
+    per_class_metrics,
     per_source_macro_f1,
     slice_by_frequency,
     sliced_macro_f1,
 )
+
+
+def _is_wandb_logger(logger) -> bool:
+    return logger is not None and logger.__class__.__name__ == "WandbLogger"
 
 
 class LeafScanLitModule(pl.LightningModule):
@@ -56,6 +62,11 @@ class LeafScanLitModule(pl.LightningModule):
         self.loss_disease = nn.CrossEntropyLoss()
 
         self._class_slices = slice_by_frequency(train_class_counts)
+
+        # Sorted class names for the single-label space, indexable by class id.
+        self._single_names: list[str] = [
+            name for name, _ in sorted(label_schema["single"].items(), key=lambda kv: kv[1])
+        ]
 
         # CutMix/MixUp (batch-level, only applied if aug == cutmix)
         self._cutmix = None
@@ -181,9 +192,83 @@ class LeafScanLitModule(pl.LightningModule):
         for src, f1 in per_source_macro_f1(preds, targets, sources, n_cls).items():
             self.log(f"{prefix}/macro_f1__{src}", f1)
 
+        # Rich tables / plots (wandb only). Per-class table every val + test;
+        # confusion matrix at test only (heavier).
+        if _is_wandb_logger(self.logger):
+            self._log_per_class_table(preds, targets, sources, prefix)
+            if prefix == "test":
+                self._log_confusion_matrix(preds, targets)
+
         preds_buf.clear()
         tgts_buf.clear()
         srcs_buf.clear()
+
+    def _log_per_class_table(
+        self, preds: torch.Tensor, targets: torch.Tensor, sources: list[str], prefix: str,
+    ) -> None:
+        import wandb
+        m = per_class_metrics(preds, targets, self.num_single)
+        # Build per-(class, source) support so the table shows the per-source breakdown.
+        src_arr = np.asarray(sources)
+        tgt_arr = targets.cpu().numpy()
+        unique_sources = sorted(set(sources))
+        per_src_support: dict[str, np.ndarray] = {
+            s: np.bincount(tgt_arr[src_arr == s], minlength=self.num_single)
+            for s in unique_sources
+        }
+
+        cols = ["class_id", "class_name", "support", "f1", "precision", "recall"] + \
+               [f"support__{s}" for s in unique_sources]
+        rows = []
+        for c in range(self.num_single):
+            row = [
+                c, self._single_names[c],
+                int(m["support"][c]),
+                float(m["f1"][c]),
+                float(m["precision"][c]),
+                float(m["recall"][c]),
+            ] + [int(per_src_support[s][c]) for s in unique_sources]
+            rows.append(row)
+
+        table = wandb.Table(columns=cols, data=rows)
+        self.logger.experiment.log(
+            {f"{prefix}/per_class_metrics": table, "epoch": int(self.current_epoch)}
+        )
+
+    def _log_confusion_matrix(self, preds: torch.Tensor, targets: torch.Tensor) -> None:
+        import wandb
+        # wandb's interactive confusion matrix; class_names indexes preds/targets.
+        try:
+            cm = wandb.plot.confusion_matrix(
+                y_true=targets.cpu().numpy(),
+                preds=preds.cpu().numpy(),
+                class_names=self._single_names,
+                title="Test confusion matrix",
+            )
+            self.logger.experiment.log({"test/confusion_matrix": cm})
+        except Exception as e:
+            print(f"[wandb] confusion matrix log failed: {e}")
+
+    def on_fit_start(self) -> None:
+        # One-shot: log the label space so the run is self-describing.
+        if not _is_wandb_logger(self.logger):
+            return
+        import wandb
+        cols = ["class_id", "class_name", "plant", "disease", "pathogen_type"]
+        c2p = self.label_schema.get("class_to_pathogen_type", {})
+        rows = []
+        for name, idx in sorted(self.label_schema["single"].items(), key=lambda kv: kv[1]):
+            plant, _, disease = name.partition(" ")
+            rows.append([idx, name, plant, disease, c2p.get(name, "unknown")])
+        try:
+            self.logger.experiment.log({"label_schema": wandb.Table(columns=cols, data=rows)})
+            schema_path = Path(self.cfg.data.processed_root) / "label_schema.json"
+            if schema_path.exists():
+                art = wandb.Artifact(name="label_schema", type="dataset")
+                art.add_file(str(schema_path))
+                self.logger.experiment.log_artifact(art)
+        except Exception as e:
+            print(f"[wandb] label schema log failed: {e}")
 
     def on_validation_epoch_end(self) -> None:
         self._epoch_end(self._val_preds, self._val_targets, self._val_sources, "val")

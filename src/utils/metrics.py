@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import numpy as np
 import torch
-from torchmetrics.functional.classification import multiclass_f1_score
+from torchmetrics.functional.classification import (
+    multiclass_f1_score,
+    multiclass_precision,
+    multiclass_recall,
+)
 
 
 def macro_f1(preds: torch.Tensor, targets: torch.Tensor, num_classes: int) -> float:
@@ -45,6 +49,17 @@ def sliced_macro_f1(
     if len(idx) == 0:
         return float("nan")
     return macro_f1(preds[idx], targets[idx], num_classes=num_classes)
+
+
+def per_class_metrics(
+    preds: torch.Tensor, targets: torch.Tensor, num_classes: int,
+) -> dict[str, np.ndarray]:
+    """Per-class F1 / precision / recall / support, all shape (num_classes,)."""
+    f1 = multiclass_f1_score(preds, targets, num_classes=num_classes, average="none").cpu().numpy()
+    p = multiclass_precision(preds, targets, num_classes=num_classes, average="none").cpu().numpy()
+    r = multiclass_recall(preds, targets, num_classes=num_classes, average="none").cpu().numpy()
+    support = np.bincount(targets.cpu().numpy(), minlength=num_classes)
+    return {"f1": f1, "precision": p, "recall": r, "support": support}
 
 
 def per_source_macro_f1(
