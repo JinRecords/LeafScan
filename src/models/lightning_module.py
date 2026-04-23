@@ -26,6 +26,7 @@ from src.utils.metrics import (
     balanced_accuracy,
     macro_f1,
     per_class_metrics,
+    per_source_accuracy,
     per_source_macro_f1,
     slice_by_frequency,
     sliced_macro_f1,
@@ -191,6 +192,10 @@ class LeafScanLitModule(pl.LightningModule):
 
         for src, f1 in per_source_macro_f1(preds, targets, sources, n_cls).items():
             self.log(f"{prefix}/macro_f1__{src}", f1)
+
+        for src, accs in per_source_accuracy(preds, targets, sources, n_cls).items():
+            self.log(f"{prefix}/top1_accuracy__{src}", accs["top1"])
+            self.log(f"{prefix}/balanced_accuracy__{src}", accs["balanced"])
 
         # Rich tables / plots (wandb only) at test only — keeps val epochs cheap.
         if _is_wandb_logger(self.logger) and prefix == "test":

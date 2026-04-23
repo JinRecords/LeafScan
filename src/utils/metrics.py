@@ -74,3 +74,22 @@ def per_source_macro_f1(
         idx = torch.as_tensor(np.where(mask)[0].tolist())
         out[src] = macro_f1(preds[idx], targets[idx], num_classes=num_classes)
     return out
+
+
+def per_source_accuracy(
+    preds: torch.Tensor, targets: torch.Tensor, sources: list[str], num_classes: int,
+) -> dict[str, dict[str, float]]:
+    """Per-source top1 and balanced accuracy, keyed by source name."""
+    out: dict[str, dict[str, float]] = {}
+    src_arr = np.asarray(sources)
+    for src in sorted(set(sources)):
+        mask = src_arr == src
+        if not mask.any():
+            continue
+        idx = torch.as_tensor(np.where(mask)[0].tolist())
+        p, t = preds[idx], targets[idx]
+        out[src] = {
+            "top1": float((p == t).float().mean()),
+            "balanced": balanced_accuracy(p, t, num_classes),
+        }
+    return out
