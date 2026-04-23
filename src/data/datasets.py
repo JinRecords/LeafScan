@@ -25,11 +25,13 @@ class LeafScanDataset(Dataset):
         label_schema: dict,
         transform: Callable | None = None,
         head_type: str = "single",
+        sources: list[str] | None = None,
     ) -> None:
         self.root = Path(processed_root)
         self.split = split
         self.transform = transform
         self.head_type = head_type
+        source_filter = set(sources) if sources else None
 
         self.single_idx: dict[str, int] = label_schema["single"]
         self.plant_idx: dict[str, int] = label_schema["plant"]
@@ -50,6 +52,8 @@ class LeafScanDataset(Dataset):
                 continue  # class dropped by stage 4 after splits.json was older
             plant, disease = parse_class_dirname(cls)
             source, _ = parse_source(Path(relpath).name)
+            if source_filter is not None and source not in source_filter:
+                continue
             self.samples.append({
                 "path": self.root / relpath,
                 "class": cls,
