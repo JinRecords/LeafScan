@@ -1,0 +1,4 @@
+name: vit_small_patch16_224.augreg_in21k_ft_in1k
+pretrained: true
+drop_rate: 0.0
+drop_path_rate: 0.1
