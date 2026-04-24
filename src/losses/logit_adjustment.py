@@ -18,10 +18,18 @@ class LogitAdjustedCE(nn.Module):
         prior = class_counts / max(class_counts.sum(), 1)
         log_prior = np.log(np.maximum(prior, 1e-12))
         self.register_buffer("adjustment", torch.as_tensor(tau * log_prior, dtype=torch.float32))
+        # Classes with zero training samples have an inflated negative
+        # adjustment (log(1e-12) ≈ -27.6). adjust_for_inference would otherwise
+        # add +27.6 to those dead classes and collapse every prediction onto
+        # them. Mask them to -inf at inference so they can never win argmax.
+        dead = torch.as_tensor(class_counts == 0, dtype=torch.bool)
+        self.register_buffer("dead_mask", dead)
 
     def forward(self, logits: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
         return F.cross_entropy(logits + self.adjustment, target)
 
     def adjust_for_inference(self, logits: torch.Tensor) -> torch.Tensor:
         """Subtract the train-time adjustment before argmax at eval."""
-        return logits - self.adjustment
+        out = logits - self.adjustment
+        out = out.masked_fill(self.dead_mask, float("-inf"))
+        return out
