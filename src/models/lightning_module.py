@@ -134,6 +134,11 @@ class LeafScanLitModule(pl.LightningModule):
         if self._cutmix is not None and self.head_type == "single":
             x, y_single = self._cutmix(x, y_single)  # y_single becomes soft targets
             logits = self(x)["single"]
+            # Preserve logit-adjustment invariant: train-time must add the same
+            # prior that inference subtracts. Vanilla F.cross_entropy bypasses
+            # self.loss_single, so we apply the adjustment manually here.
+            if isinstance(self.loss_single, LogitAdjustedCE):
+                logits = logits + self.loss_single.adjustment
             loss = F.cross_entropy(logits, y_single)
             self.log("train/loss", loss, prog_bar=True, on_step=False, on_epoch=True, batch_size=bs)
             return loss

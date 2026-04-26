@@ -26,11 +26,15 @@ from src.utils.wandb_logging import log_checkpoint_artifact
 def _build_callbacks(cfg: DictConfig) -> list[pl.Callback]:
     ckpt_dir = Path(cfg.checkpoint.dirpath) / cfg.experiment_name
     ckpt_dir.mkdir(parents=True, exist_ok=True)
+    monitor = str(cfg.trainer.early_stopping.monitor)
+    # Filename embeds whichever metric is being monitored — keeps the filename
+    # informative when monitor changes (e.g. val/top1_accuracy__plantdoc).
+    filename = "best-{epoch:02d}-{" + monitor + ":.4f}"
     cbs: list[pl.Callback] = [
         ModelCheckpoint(
             dirpath=str(ckpt_dir),
-            filename="best-{epoch:02d}-{val/macro_f1:.4f}",
-            monitor=cfg.trainer.early_stopping.monitor,
+            filename=filename,
+            monitor=monitor,
             mode=cfg.trainer.early_stopping.mode,
             save_top_k=int(cfg.checkpoint.save_top_k),
             save_last=True,
