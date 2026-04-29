@@ -1,0 +1,6 @@
+name: vit_base_patch14_dinov2.lvd142m
+pretrained: true
+drop_rate: 0.0
+drop_path_rate: 0.1
+# DINOv2 was pretrained at 518; override to match data.image_size (interpolates posembed).
+img_size: 224
