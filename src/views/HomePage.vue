@@ -95,9 +95,23 @@ function displayPlantLabel(plant) {
   return plant.confidence < 0.5 ? 'Unknown' : plant.label
 }
 
+const MAX_FILE_BYTES = 10 * 1024 * 1024
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
 function handleFileSelect(event) {
   const file = event.target.files[0]
   if (!file) return
+  if (!ALLOWED_TYPES.includes(file.type)) {
+    errorMsg.value = 'Please choose a JPEG, PNG, or WebP image.'
+    event.target.value = ''
+    return
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    errorMsg.value = 'Image is too large (max 10MB).'
+    event.target.value = ''
+    return
+  }
+  errorMsg.value = ''
   selectedFile.value = file
   previewUrl.value = URL.createObjectURL(file)
 }
@@ -138,8 +152,8 @@ async function analyzeImage() {
       selectedFile.value.name
     )
 
-    // 2. Upload to Firebase Storage
-    const imageUrl = await uploadImageToStorage(filename, selectedFile.value)
+    // 2. Upload to Firebase Storage (scoped to the user's folder)
+    const imageUrl = await uploadImageToStorage(authStore.uid, filename, selectedFile.value)
 
     // 3. Send API request to FastAPI gateway
     const data = await analyzeLeaf(imageUrl, filename)
