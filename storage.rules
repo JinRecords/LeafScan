@@ -1,9 +1,30 @@
 rules_version = '2';
+
 service firebase.storage {
   match /b/{bucket}/o {
-    match /scans/{userId}/{allPaths=**} {
-      allow read: if true;
-      allow write: if true;
+    // Per-user scan folder. Sanitized username (email local-part) is the folder name.
+    match /scans/{userKey}/{file=**} {
+      // Any signed-in user can read (download URLs with tokens already bypass these
+      // rules anyway; this just covers the un-tokenized case).
+      allow read: if request.auth != null;
+
+      allow write: if request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.matches('^' + userKey + '@.*$')
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // Legacy flat layout — readable so old history items keep displaying,
+    // but no new writes allowed.
+    match /scans/{file} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // Deny everything else.
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }
