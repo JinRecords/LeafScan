@@ -4,3 +4,6 @@ drop_rate: 0.0
 drop_path_rate: 0.1
 # DINOv2 was pretrained at 518; override to match data.image_size (interpolates posembed).
 img_size: 224
+# DINOv2's pretrained weights expect "token" (CLS) pooling, not "avg".
+# Overriding to "avg" breaks state_dict loading (norm <-> fc_norm rename).
+global_pool: token
