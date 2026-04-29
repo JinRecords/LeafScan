@@ -9,11 +9,32 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 
 const clickCount = ref(0)
 let clickTimer = null
+let keepAliveTimer = null
+
+const KEEP_ALIVE_INTERVAL_MS = 30_000
+
+function pingServer() {
+  const baseUrl = import.meta.env.VITE_API_BASE_URL
+  if (!baseUrl) return
+  fetch(`${baseUrl}/health`, { cache: 'no-store' }).catch(() => {})
+}
+
+onMounted(() => {
+  pingServer()
+  keepAliveTimer = setInterval(pingServer, KEEP_ALIVE_INTERVAL_MS)
+})
+
+onUnmounted(() => {
+  if (keepAliveTimer) {
+    clearInterval(keepAliveTimer)
+    keepAliveTimer = null
+  }
+})
 
 function handleVersionClick() {
   clickCount.value++
