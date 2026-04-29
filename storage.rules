@@ -22,6 +22,12 @@ service firebase.storage {
       allow write: if false;
     }
 
+    // Demo leaf images — readable by any signed-in user, no client writes.
+    match /demo/{file} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
     // Deny everything else.
     match /{allPaths=**} {
       allow read, write: if false;

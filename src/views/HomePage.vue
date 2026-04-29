@@ -23,6 +23,16 @@
         <button class="btn btn-primary" @click="openCamera">Open Camera</button>
       </div>
 
+      <!-- Demo-only action -->
+      <button
+        v-if="!previewUrl && !analyzing && isDemoUser"
+        class="btn btn-outline btn-full"
+        @click="showDemoPicker = true"
+        style="margin-top: 1rem;"
+      >
+        Upload Demo Photo
+      </button>
+
       <!-- Analyze button -->
       <button
         v-if="previewUrl && !analyzing && !result"
@@ -71,25 +81,36 @@
       @capture="handleCapture"
       @close="showCamera = false"
     />
+
+    <!-- Demo Image Picker -->
+    <DemoImagePicker
+      v-if="showDemoPicker"
+      @select="handleDemoSelect"
+      @close="showDemoPicker = false"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { analyzeLeaf } from '../services/api'
 import { generateFilename, uploadImageToStorage, saveScan } from '../services/history'
 import CameraModal from '../components/CameraModal.vue'
+import DemoImagePicker from '../components/DemoImagePicker.vue'
 
 const authStore = useAuthStore()
 
 const previewUrl = ref(null)
 const selectedFile = ref(null)
 const showCamera = ref(false)
+const showDemoPicker = ref(false)
 const analyzing = ref(false)
 const result = ref(null)
 const savedScanId = ref(null)
 const errorMsg = ref('')
+
+const isDemoUser = computed(() => authStore.username === 'demo')
 
 function displayPlantLabel(plant) {
   return plant.confidence < 0.5 ? 'Unknown' : plant.label
@@ -124,6 +145,13 @@ function handleCapture({ file, dataUrl }) {
   selectedFile.value = file
   previewUrl.value = dataUrl
   showCamera.value = false
+}
+
+function handleDemoSelect({ file }) {
+  errorMsg.value = ''
+  selectedFile.value = file
+  previewUrl.value = URL.createObjectURL(file)
+  showDemoPicker.value = false
 }
 
 function clearPreview() {
