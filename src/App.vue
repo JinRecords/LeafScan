@@ -4,7 +4,7 @@
     <main>
       <router-view />
     </main>
-    <div class="version-badge" @click="handleVersionClick">V1.1</div>
+    <div class="version-badge" @click="handleVersionClick">V2.0</div>
   </div>
 </template>
 
