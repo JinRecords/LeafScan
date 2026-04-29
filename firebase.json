@@ -1,25 +1,25 @@
 {
-    "database": {
-        "rules": "database.rules.json"
-    },
-    "storage": {
-        "rules": "storage.rules"
-    },
-    "hosting": [
+  "database": {
+    "rules": "database.rules.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "hosting": [
+    {
+      "target": "leafscan",
+      "public": "dist",
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
         {
-            "target": "leafscan",
-            "public": "dist",
-            "ignore": [
-                "firebase.json",
-                "**/.*",
-                "**/node_modules/**"
-            ],
-            "rewrites": [
-                {
-                    "source": "**",
-                    "destination": "/index.html"
-                }
-            ]
+          "source": "**",
+          "destination": "/index.html"
         }
-    ]
+      ]
+    }
+  ]
 }
