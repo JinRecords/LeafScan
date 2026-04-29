@@ -1,9 +1,20 @@
 {
     "rules": {
+        ".read": false,
+        ".write": false,
         "users": {
             "$uid": {
-                ".read": true,
-                ".write": true
+                ".read": "auth != null && auth.token.email != null && auth.token.email.beginsWith($uid + '@')",
+                ".write": "auth != null && auth.token.email != null && auth.token.email.beginsWith($uid + '@')",
+                "scans": {
+                    "$scanId": {
+                        "filename": { ".validate": "newData.isString() && newData.val().length <= 256" },
+                        "imageUrl": { ".validate": "newData.isString() && newData.val().matches(/^https:\\/\\/firebasestorage\\.googleapis\\.com\\//)" },
+                        "aiRecommendation": {
+                            "text": { ".validate": "newData.isString() && newData.val().length <= 5000" }
+                        }
+                    }
+                }
             }
         }
     }
