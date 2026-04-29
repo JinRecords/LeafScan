@@ -8,7 +8,7 @@ import pytorch_lightning as pl
 from torch.utils.data import DataLoader
 
 from src.data.datasets import LeafScanDataset
-from src.data.sampling import make_weighted_sampler
+from src.data.sampling import make_source_class_weighted_sampler, make_weighted_sampler
 from src.data.transforms import build_transforms
 
 
@@ -51,7 +51,15 @@ class LeafScanDataModule(pl.LightningDataModule):
     def train_dataloader(self) -> DataLoader:
         sampler = None
         shuffle = True
-        if self.imbalance_name == "weighted_sampler":
+        src_weights = self.cfg.data.get("source_weights", None)
+        if src_weights:
+            sampler = make_source_class_weighted_sampler(
+                self.train_ds.samples,
+                source_weights=dict(src_weights),
+                use_class_balance=(self.imbalance_name == "weighted_sampler"),
+            )
+            shuffle = False
+        elif self.imbalance_name == "weighted_sampler":
             y = [s["y_single"] for s in self.train_ds.samples]
             import numpy as np
             sampler = make_weighted_sampler(np.asarray(y), power=1.0)
