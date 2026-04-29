@@ -50,6 +50,31 @@
             </div>
           </div>
         </div>
+
+        <!-- AI Recommendation -->
+        <div class="ai-section">
+          <div v-if="aiText || aiStreaming" class="ai-output">
+            <h4 class="ai-title">AI Recommendation</h4>
+            <div class="ai-text markdown-body" v-html="aiHtml"></div>
+            <span v-if="aiStreaming" class="ai-cursor">▍</span>
+            <p v-if="scan.aiRecommendation?.generatedAt && !aiStreaming" class="ai-meta">
+              Generated {{ formatDate(scan.aiRecommendation.generatedAt) }}
+            </p>
+          </div>
+
+          <button
+            class="btn btn-primary btn-full ai-btn"
+            :disabled="aiDisabled || aiStreaming"
+            :title="plantHealthy ? 'Plant looks healthy — no recommendation needed' : ''"
+            @click="generateAiRecommendation"
+          >
+            <span v-if="aiStreaming">Generating…</span>
+            <span v-else-if="hasAiRecommendation">Try again</span>
+            <span v-else>AI Recommendation</span>
+          </button>
+
+          <p v-if="aiError" class="error-msg">{{ aiError }}</p>
+        </div>
       </div>
 
       <div class="detail-meta">
@@ -66,16 +91,29 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { getScan } from '../services/history'
+import { marked } from 'marked'
+import { getScan, saveAiRecommendation } from '../services/history'
+import { streamRecommendation, isHealthy } from '../services/gemini'
+
+marked.setOptions({ gfm: true, breaks: true })
 
 const route = useRoute()
 const authStore = useAuthStore()
 
 const scan = ref(null)
 const loading = ref(true)
+
+const aiText = ref('')
+const aiStreaming = ref(false)
+const aiError = ref('')
+
+const plantHealthy = computed(() => isHealthy(scan.value?.disease?.label))
+const hasAiRecommendation = computed(() => !!scan.value?.aiRecommendation?.text)
+const aiDisabled = computed(() => !scan.value || plantHealthy.value)
+const aiHtml = computed(() => aiText.value ? marked.parse(aiText.value) : '')
 
 function displayPlantLabel(plant) {
   if (!plant?.label) return 'Unknown'
@@ -98,10 +136,44 @@ function formatDate(isoString) {
   return `${day}/${month}/${year} ${hours}:${mins}`
 }
 
+async function generateAiRecommendation() {
+  if (!scan.value || aiDisabled.value || aiStreaming.value) return
+
+  aiError.value = ''
+  aiText.value = ''
+  aiStreaming.value = true
+
+  try {
+    const plantLabel = displayPlantLabel(scan.value.plant)
+    const diseaseLabel = scan.value.disease?.label || 'Unknown'
+
+    for await (const chunk of streamRecommendation(plantLabel, diseaseLabel)) {
+      aiText.value += chunk
+    }
+
+    const finalText = aiText.value.trim()
+    if (!finalText) throw new Error('Empty response from Gemini.')
+
+    await saveAiRecommendation(authStore.uid, scan.value.id, finalText)
+    scan.value.aiRecommendation = {
+      text: finalText,
+      generatedAt: new Date().toISOString()
+    }
+  } catch (e) {
+    console.error('AI recommendation failed:', e)
+    aiError.value = 'Could not generate recommendation. Please try again.'
+  } finally {
+    aiStreaming.value = false
+  }
+}
+
 onMounted(async () => {
   try {
     const scanId = route.params.id
     scan.value = await getScan(authStore.uid, scanId)
+    if (scan.value?.aiRecommendation?.text) {
+      aiText.value = scan.value.aiRecommendation.text
+    }
   } catch (e) {
     console.error('Failed to load scan:', e)
   } finally {
@@ -232,6 +304,106 @@ onMounted(async () => {
   color: var(--color-text-muted);
   min-width: 45px;
   text-align: right;
+}
+
+/* AI Recommendation */
+.ai-section {
+  margin-top: 1.5rem;
+}
+
+.ai-btn {
+  width: 100%;
+  margin-top: 1rem;
+}
+
+.ai-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: grayscale(0.4);
+}
+
+.ai-output {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: var(--color-surface, #f8f8f8);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  animation: fadeIn 0.3s ease;
+}
+
+.ai-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  margin-bottom: 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ai-text {
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--color-text);
+}
+
+.markdown-body :deep(p) {
+  margin: 0 0 0.6rem;
+}
+.markdown-body :deep(p:last-child) { margin-bottom: 0; }
+.markdown-body :deep(strong) { font-weight: 700; }
+.markdown-body :deep(em) { font-style: italic; }
+.markdown-body :deep(ul),
+.markdown-body :deep(ol) {
+  margin: 0.4rem 0 0.6rem;
+  padding-left: 1.4rem;
+}
+.markdown-body :deep(li) { margin: 0.2rem 0; }
+.markdown-body :deep(h1),
+.markdown-body :deep(h2),
+.markdown-body :deep(h3),
+.markdown-body :deep(h4) {
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 0.6rem 0 0.3rem;
+  color: var(--color-text);
+}
+.markdown-body :deep(code) {
+  background: rgba(0, 0, 0, 0.06);
+  padding: 0.05rem 0.3rem;
+  border-radius: 3px;
+  font-size: 0.85em;
+}
+.markdown-body :deep(a) {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.ai-cursor {
+  display: inline-block;
+  margin-top: -0.2rem;
+  color: var(--color-primary);
+  animation: blink 1s steps(2, start) infinite;
+}
+
+.ai-meta {
+  margin-top: 0.6rem;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.error-msg {
+  margin-top: 0.6rem;
+  color: #c0392b;
+  font-size: 0.85rem;
+}
+
+@keyframes blink {
+  to { visibility: hidden; }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* Meta */
