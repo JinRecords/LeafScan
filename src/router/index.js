@@ -5,6 +5,7 @@ import AuthPage from '../views/AuthPage.vue'
 import HomePage from '../views/HomePage.vue'
 import HistoryPage from '../views/HistoryPage.vue'
 import HistoryDetailPage from '../views/HistoryDetailPage.vue'
+import { useAuthStore } from '../stores/auth'
 
 const routes = [
     {
@@ -49,14 +50,26 @@ const router = createRouter({
     routes
 })
 
-router.beforeEach((to) => {
-    const storedUser = sessionStorage.getItem('leafscan_user')
-    const isLoggedIn = !!storedUser
+function waitForAuthReady(authStore) {
+    if (authStore.ready) return Promise.resolve()
+    return new Promise((resolve) => {
+        const stop = setInterval(() => {
+            if (authStore.ready) {
+                clearInterval(stop)
+                resolve()
+            }
+        }, 20)
+    })
+}
 
-    if (to.meta.requiresAuth && !isLoggedIn) {
+router.beforeEach(async (to) => {
+    const authStore = useAuthStore()
+    await waitForAuthReady(authStore)
+
+    if (to.meta.requiresAuth && !authStore.isLoggedIn) {
         return { name: 'Login' }
     }
-    if (to.meta.guestOnly && isLoggedIn) {
+    if (to.meta.guestOnly && authStore.isLoggedIn) {
         return { name: 'Home' }
     }
 })
