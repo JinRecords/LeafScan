@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <!-- Rounded square border -->
+  <rect x="4" y="4" width="112" height="112" rx="20" ry="20" stroke="#2d6a2e" stroke-width="4" fill="none"/>
+  <!-- Leaf shape -->
+  <path d="M60 18 C30 40, 30 80, 60 102 C90 80, 90 40, 60 18Z" fill="#3a8a3c"/>
+  <path d="M60 18 C45 45, 45 75, 60 102 C75 75, 75 45, 60 18Z" fill="#4caf50"/>
+  <!-- Stem / center line -->
+  <line x1="60" y1="50" x2="60" y2="90" stroke="#2d6a2e" stroke-width="3" stroke-linecap="round"/>
+  <!-- Crosshair circle -->
+  <circle cx="60" cy="60" r="10" stroke="#2d6a2e" stroke-width="2.5" fill="none"/>
+  <!-- Crosshair lines -->
+  <line x1="60" y1="48" x2="60" y2="52" stroke="#2d6a2e" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="60" y1="68" x2="60" y2="72" stroke="#2d6a2e" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="48" y1="60" x2="52" y2="60" stroke="#2d6a2e" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="68" y1="60" x2="72" y2="60" stroke="#2d6a2e" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Signal waves left -->
+  <path d="M38 50 C32 55, 32 65, 38 70" stroke="#2d6a2e" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path d="M30 45 C22 52, 22 68, 30 75" stroke="#2d6a2e" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <!-- Signal waves right -->
+  <path d="M82 50 C88 55, 88 65, 82 70" stroke="#2d6a2e" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path d="M90 45 C98 52, 98 68, 90 75" stroke="#2d6a2e" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <!-- Center dot -->
+  <circle cx="60" cy="60" r="3" fill="#2d6a2e"/>
+</svg>

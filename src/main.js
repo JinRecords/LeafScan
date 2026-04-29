@@ -11,7 +11,10 @@ const pinia = createPinia()
 app.use(pinia)
 app.use(router)
 
-// Initialize auth listener
+// Drop the forgeable session blob from older builds — auth state is now
+// owned by Firebase Auth.
+try { sessionStorage.removeItem('leafscan_user') } catch {}
+
 const authStore = useAuthStore()
 authStore.init()
 

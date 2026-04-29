@@ -1,8 +1,20 @@
 <template>
   <div class="camera-overlay" @click.self="$emit('close')">
     <div class="camera-container">
-      <div class="video-wrapper">
-        <video ref="videoEl" autoplay playsinline class="camera-video"></video>
+      <div
+        class="video-wrapper"
+        @touchstart="onTouchStart"
+        @touchmove="onTouchMove"
+        @touchend="onTouchEnd"
+        @touchcancel="onTouchEnd"
+      >
+        <video
+          ref="videoEl"
+          autoplay
+          playsinline
+          class="camera-video"
+          :style="videoStyle"
+        ></video>
         
         <!-- Dotted leaf outline overlay -->
         <div class="leaf-overlay-guide">
@@ -29,19 +41,48 @@
 
       <div class="camera-controls">
         <button class="camera-btn camera-cancel" @click="$emit('close')">✕</button>
-        <button class="camera-btn camera-capture" @click="capture">📷</button>
-        <div style="width: 48px;"></div>
+        <button class="camera-btn camera-capture" @click="capture"></button>
+        <button
+          v-if="torchSupported"
+          class="camera-btn camera-flash"
+          :class="{ 'flash-on': torchOn }"
+          @click="toggleTorch"
+          :aria-label="torchOn ? 'Turn flash off' : 'Turn flash on'"
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M13 2 L4 14 L11 14 L10 22 L20 9 L13 9 Z"
+                  :fill="torchOn ? '#111' : 'none'"
+                  :stroke="torchOn ? '#111' : 'white'"
+                  stroke-width="2"
+                  stroke-linejoin="round" />
+          </svg>
+        </button>
+        <div v-else style="width: 48px;"></div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 
 const emit = defineEmits(['capture', 'close'])
 const videoEl = ref(null)
+const torchSupported = ref(false)
+const torchOn = ref(false)
+const zoom = ref(1)
 let stream = null
+let videoTrack = null
+let usesHardwareZoom = false
+let minZoom = 1
+let maxZoom = 1
+let zoomStep = 0.1
+let pinchStartDistance = 0
+let pinchStartZoom = 1
+
+const videoStyle = computed(() =>
+  usesHardwareZoom || zoom.value === 1 ? {} : { transform: `scale(${zoom.value})` }
+)
 
 onMounted(async () => {
   try {
@@ -51,6 +92,23 @@ onMounted(async () => {
     if (videoEl.value) {
       videoEl.value.srcObject = stream
     }
+    videoTrack = stream.getVideoTracks()[0]
+    const capabilities = videoTrack.getCapabilities ? videoTrack.getCapabilities() : {}
+    torchSupported.value = !!capabilities.torch
+
+    if (capabilities.zoom) {
+      usesHardwareZoom = true
+      minZoom = capabilities.zoom.min ?? 1
+      maxZoom = capabilities.zoom.max ?? 1
+      zoomStep = capabilities.zoom.step ?? 0.1
+      const settings = videoTrack.getSettings ? videoTrack.getSettings() : {}
+      zoom.value = settings.zoom ?? minZoom
+    } else {
+      usesHardwareZoom = false
+      minZoom = 1
+      maxZoom = 4
+      zoom.value = 1
+    }
   } catch (e) {
     console.error('Camera access denied:', e)
     emit('close')
@@ -58,19 +116,82 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (videoTrack && torchOn.value) {
+    videoTrack.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {})
+  }
   if (stream) {
     stream.getTracks().forEach(t => t.stop())
   }
 })
 
+function clamp(v, lo, hi) {
+  return Math.min(Math.max(v, lo), hi)
+}
+
+function touchDistance(t1, t2) {
+  return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY)
+}
+
+function onTouchStart(e) {
+  if (e.touches.length === 2) {
+    pinchStartDistance = touchDistance(e.touches[0], e.touches[1])
+    pinchStartZoom = zoom.value
+  }
+}
+
+function onTouchMove(e) {
+  if (e.touches.length === 2 && pinchStartDistance > 0) {
+    const dist = touchDistance(e.touches[0], e.touches[1])
+    const scale = dist / pinchStartDistance
+    const raw = pinchStartZoom * scale
+    const stepped = usesHardwareZoom ? Math.round(raw / zoomStep) * zoomStep : raw
+    setZoom(clamp(stepped, minZoom, maxZoom))
+  }
+}
+
+function onTouchEnd() {
+  pinchStartDistance = 0
+}
+
+async function setZoom(value) {
+  if (value === zoom.value) return
+  zoom.value = value
+  if (usesHardwareZoom && videoTrack) {
+    try {
+      await videoTrack.applyConstraints({ advanced: [{ zoom: value }] })
+    } catch (e) {
+      console.error('Zoom failed:', e)
+    }
+  }
+}
+
+async function toggleTorch() {
+  if (!videoTrack || !torchSupported.value) return
+  try {
+    const next = !torchOn.value
+    await videoTrack.applyConstraints({ advanced: [{ torch: next }] })
+    torchOn.value = next
+  } catch (e) {
+    console.error('Torch toggle failed:', e)
+  }
+}
+
 function capture() {
   if (!videoEl.value) return
 
+  const vw = videoEl.value.videoWidth
+  const vh = videoEl.value.videoHeight
+  const useCrop = !usesHardwareZoom && zoom.value > 1
+  const sw = useCrop ? vw / zoom.value : vw
+  const sh = useCrop ? vh / zoom.value : vh
+  const sx = useCrop ? (vw - sw) / 2 : 0
+  const sy = useCrop ? (vh - sh) / 2 : 0
+
   const canvas = document.createElement('canvas')
-  canvas.width = videoEl.value.videoWidth
-  canvas.height = videoEl.value.videoHeight
+  canvas.width = sw
+  canvas.height = sh
   const ctx = canvas.getContext('2d')
-  ctx.drawImage(videoEl.value, 0, 0)
+  ctx.drawImage(videoEl.value, sx, sy, sw, sh, 0, 0, sw, sh)
 
   const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
 
@@ -105,6 +226,9 @@ function capture() {
   width: 100%;
   display: flex;
   justify-content: center;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  touch-action: none;
 }
 
 .leaf-overlay-guide {
@@ -127,8 +251,9 @@ function capture() {
 .camera-video {
   width: 100%;
   max-height: 70vh;
-  border-radius: var(--radius-md);
   object-fit: cover;
+  transform-origin: center center;
+  transition: transform 0.05s linear;
 }
 
 .camera-controls {
@@ -167,5 +292,16 @@ function capture() {
   height: 48px;
   background: rgba(255, 255, 255, 0.15);
   color: white;
+}
+
+.camera-flash {
+  width: 48px;
+  height: 48px;
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+}
+
+.camera-flash.flash-on {
+  background: #ffd54a;
 }
 </style>
