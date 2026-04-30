@@ -25,6 +25,8 @@ class LeafScanDataModule(pl.LightningDataModule):
         self.head_type = cfg.head.type
         sources = cfg.data.get("sources", None)
         self.sources = list(sources) if sources else None
+        target_sources = cfg.data.get("target_sources", None)
+        self.target_sources = list(target_sources) if target_sources else None
 
         with open(self.processed_root / "label_schema.json") as f:
             self.label_schema = json.load(f)
@@ -37,15 +39,15 @@ class LeafScanDataModule(pl.LightningDataModule):
         train_tf, eval_tf = build_transforms(self.aug_name, self.image_size)
         self.train_ds = LeafScanDataset(
             self.processed_root, "train", self.label_schema, train_tf, self.head_type,
-            sources=self.sources,
+            sources=self.sources, target_sources=self.target_sources,
         )
         self.val_ds = LeafScanDataset(
             self.processed_root, "val", self.label_schema, eval_tf, self.head_type,
-            sources=self.sources,
+            sources=self.sources, target_sources=self.target_sources,
         )
         self.test_ds = LeafScanDataset(
             self.processed_root, "test", self.label_schema, eval_tf, self.head_type,
-            sources=self.sources,
+            sources=self.sources, target_sources=self.target_sources,
         )
 
     def train_dataloader(self) -> DataLoader:

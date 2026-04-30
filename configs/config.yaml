@@ -6,6 +6,7 @@ defaults:
   - head: single
   - imbalance: plain_ce
   - data: default
+  - uda: none
   - _self_
 
 seed: 42
