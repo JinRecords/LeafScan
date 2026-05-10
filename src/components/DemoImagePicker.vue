@@ -62,21 +62,10 @@ onMounted(async () => {
   }
 })
 
-async function select(img) {
+function select(img) {
   if (selecting.value) return
   selecting.value = true
-  try {
-    const response = await fetch(img.url)
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const blob = await response.blob()
-    const type = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/png'
-    const file = new File([blob], img.name, { type })
-    emit('select', { file })
-  } catch (e) {
-    console.error('Failed to fetch demo image:', e)
-    error.value = 'Failed to load image. Please try again.'
-    selecting.value = false
-  }
+  emit('select', { url: img.url, name: img.name })
 }
 </script>
 
