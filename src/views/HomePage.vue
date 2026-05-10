@@ -103,6 +103,7 @@ const authStore = useAuthStore()
 
 const previewUrl = ref(null)
 const selectedFile = ref(null)
+const demoImage = ref(null) // { url, name } when a demo image is chosen
 const showCamera = ref(false)
 const showDemoPicker = ref(false)
 const analyzing = ref(false)
@@ -147,17 +148,19 @@ function handleCapture({ file, dataUrl }) {
   showCamera.value = false
 }
 
-function handleDemoSelect({ file }) {
+function handleDemoSelect({ url, name }) {
   errorMsg.value = ''
-  selectedFile.value = file
-  previewUrl.value = URL.createObjectURL(file)
+  selectedFile.value = null
+  demoImage.value = { url, name }
+  previewUrl.value = url
   showDemoPicker.value = false
 }
 
 function clearPreview() {
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  if (previewUrl.value && !demoImage.value) URL.revokeObjectURL(previewUrl.value)
   previewUrl.value = null
   selectedFile.value = null
+  demoImage.value = null
   result.value = null
   savedScanId.value = null
   errorMsg.value = ''
@@ -168,22 +171,22 @@ function resetScanner() {
 }
 
 async function analyzeImage() {
-  if (!selectedFile.value) return
+  if (!selectedFile.value && !demoImage.value) return
   analyzing.value = true
   errorMsg.value = ''
   result.value = null
 
   try {
-    // 1. Generate spec-compliant filename: username-Random32.ext
-    const filename = generateFilename(
-      authStore.username,
-      selectedFile.value.name
-    )
+    let filename, imageUrl
+    if (demoImage.value) {
+      // Demo flow — image already in Firebase Storage at /demo/*, reuse the URL
+      filename = generateFilename(authStore.username, demoImage.value.name)
+      imageUrl = demoImage.value.url
+    } else {
+      filename = generateFilename(authStore.username, selectedFile.value.name)
+      imageUrl = await uploadImageToStorage(authStore.uid, filename, selectedFile.value)
+    }
 
-    // 2. Upload to Firebase Storage (scoped to the user's folder)
-    const imageUrl = await uploadImageToStorage(authStore.uid, filename, selectedFile.value)
-
-    // 3. Send API request to FastAPI gateway
     const data = await analyzeLeaf(imageUrl, filename)
     result.value = data
 
