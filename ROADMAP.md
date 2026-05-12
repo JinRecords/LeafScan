@@ -1,36 +1,36 @@
 # LeafScan Roadmap
 
-## Phase 1: Dataset Ready
-- [x] Implement cleaning stages 1-6
-- [x] Apply mapping fixes from stage2_audit review
-- [x] Run full cleaning pipeline
-- [x] Review class_distribution.csv
-- [x] Confirm splits.json and label_schema.json generate correctly
+ConvNeXtV2 + dual-head plant disease classifier. Trained on PlantVillage + Banana + Papaya.
+PlantDoc is held out as cross-domain eval. A small set of hand-taken farm images is the final real-world spot check.
 
-## Phase 2: Pipeline Validation
-- [ ] Experiment 01: resnet50 + baseline aug + single head + plain_ce (10 epochs)
-- [ ] Confirm wandb logging, sliced metrics, and checkpoint artifacts work end-to-end
+## Phase 1: Data swap
+- [ ] Run [notebooks/setup.ipynb](notebooks/setup.ipynb) to pull all four datasets
+- [ ] Run `python -m src.cli.clean`
+- [ ] Review `class_distribution.csv` and `stage2_audit.csv`; resolve any `unknown` pathogen warnings
 
-## Phase 3: Core Experiments
-- [ ] Experiment 02: resnet50 + trivialaugmentwide + single + weighted_sampler
-- [ ] Experiment 03: convnext_v1 + cutmix + single + logit_adjustment
-- [ ] Experiment 06: convnext_v2 + heavy_albumentations + single + logit_adjustment (control)
-- [ ] Experiment 05: convnext_v2 + heavy_albumentations + single_aux_plant + logit_adjustment
-- [ ] Experiment 04: convnext_v2 + heavy_albumentations + two_head + class_weighted_ce
+## Phase 2: Single-head baseline
+- [ ] Train `model=convnext_v2 head=single imbalance=plain_ce` on PV + banana + papaya
+  (set `data.sources=[plantvillage,banana,papaya]` so PlantDoc stays out of train/val/test)
+- [ ] Record per-source `test/macro_f1__plantvillage`, `__banana`, `__papaya`
 
-## Phase 4: CLIP Leaf Filter Ablation
-- [ ] Implement optional Stage 3.5 leaf filter (`src/data/cleaning/leaf_filter.py`)
-- [ ] Enable leaf_filter stage in config
-- [ ] Re-run cleaning → `data/processed_leaffiltered/`
-- [ ] Re-run best Phase 3 experiment on filtered data
-- [ ] Compare `test/macro_f1__plantwild` and `test/macro_f1__plantdoc`
+## Phase 3: Dual-head ablation
+- [ ] Same recipe, `head=two_head` (plant species + disease)
+- [ ] Compare against Phase 2 and published per-dataset SOTA
 
-## Phase 5: Hyperparameter Sweep
-- [ ] Identify winner from Phase 3/4
-- [ ] Run bayesian sweep (30 runs) on winner config
-- [ ] Final evaluation run
+## Phase 4: Cross-domain eval (PlantDoc overlap)
+- [ ] Build an eval script that filters PlantDoc to classes overlapping with the trained label schema
+  (realistically the tomato / potato / pepper / corn / grape classes)
+- [ ] Run Phase 2 and Phase 3 checkpoints on the overlap subset; report per-class accuracy
+
+## Phase 5: Segmentation at inference
+- [ ] Reuse the Grounding-DINO + SAM `segment_leaves` helper from [notebooks/setup.ipynb](notebooks/setup.ipynb) POC Step 2
+- [ ] Re-run Phase 4 with cropped inputs; compare raw vs cropped
+
+## Phase 6: Farm-image spot check
+- [ ] Curate ~30–50 hand-taken farm images with ground-truth labels
+- [ ] Run the best Phase 3/5 model; report qualitatively
 
 ## Rules
-- Every training run must have an `experiment_name` and log to wandb.
+- Every training run uses `experiment_name=<name>` and logs to wandb.
 - Run a 1-epoch smoke test when changing configs.
-- Do not add new cleaning features until Phase 3 is complete.
+- Phase 4–6 are robustness studies, **not** SOTA claims. The SOTA comparison lives in Phase 2/3 in-distribution numbers.

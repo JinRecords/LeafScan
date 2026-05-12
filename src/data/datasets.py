@@ -26,14 +26,12 @@ class LeafScanDataset(Dataset):
         transform: Callable | None = None,
         head_type: str = "single",
         sources: list[str] | None = None,
-        target_sources: list[str] | None = None,
     ) -> None:
         self.root = Path(processed_root)
         self.split = split
         self.transform = transform
         self.head_type = head_type
         source_filter = set(sources) if sources else None
-        target_set = set(target_sources) if target_sources else set()
 
         self.single_idx: dict[str, int] = label_schema["single"]
         self.plant_idx: dict[str, int] = label_schema["plant"]
@@ -68,8 +66,6 @@ class LeafScanDataset(Dataset):
                 "y_pathogen": self.pathogen_idx.get(
                     self.class_to_pathogen.get(cls, "unknown"), -1
                 ),
-                # Domain label for DANN: 0 = source domain, 1 = target domain.
-                "domain_label": 1 if source in target_set else 0,
             })
 
     def __len__(self) -> int:
@@ -91,7 +87,6 @@ class LeafScanDataset(Dataset):
             "y_pathogen": s["y_pathogen"],
             "source": s["source"],
             "class": s["class"],
-            "domain_label": s["domain_label"],
         }
         return out
 

@@ -5,9 +5,3 @@ image_size: 224
 # Restrict splits to a subset of source datasets (e.g. ["plantvillage"]).
 # null = use all sources.
 sources: null
-# Per-source sampling weights for cross-domain training. null = no source weighting.
-# Example: {plantvillage: 1.0, plantdoc_crops: 4.0, plantwild_crops: 4.0}
-source_weights: null
-# For DANN/UDA: which sources count as "target" domain (label=1).
-# Empty/null = all samples are source (domain label=0).
-target_sources: null

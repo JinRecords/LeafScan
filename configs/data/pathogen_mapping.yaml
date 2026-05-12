@@ -1,8 +1,10 @@
-# Pathogen-type mapping, keyed by lowercased disease common name (with underscores).
-# TODO: manual curation. Pipeline ships with this stub and emits "unknown" for
-# anything not present, with a single warning per stage6 run.
+# Pathogen-type mapping, keyed by lowercased post-merge/post-alias disease name
+# (with underscores). Stage 6 looks up each class's disease here and falls back
+# to "unknown" with a single warning if missing.
 #
 # Allowed values: fungal, bacterial, viral, healthy, pest, abiotic, oomycete
+#
+# Scope: PlantVillage + Banana + Papaya (training) and PlantDoc (eval-only).
 
 healthy: healthy
 
@@ -10,30 +12,36 @@ healthy: healthy
 scab: fungal
 black_rot: fungal
 rust: fungal
-cedar_apple_rust: fungal
 powdery_mildew: fungal
 septoria_leaf_spot: fungal
 leaf_mold: fungal
 target_spot: fungal
 early_blight: fungal
 gray_leaf_spot: fungal
-common_rust: fungal
 northern_leaf_blight: fungal
 isariopsis_leaf_spot: fungal
 black_measles: fungal
 leaf_scorch: fungal
+anthracnose: fungal
+black_sigatoka_disease: fungal
+yellow_sigatoka_disease: fungal
+panama_disease: fungal
 
 # Oomycete
 late_blight: oomycete
 
 # Bacterial
 bacterial_spot: bacterial
-greening_disease: bacterial
+citrus_greening: bacterial
 
 # Viral
 mosaic_virus: viral
 yellow_leaf_curl_virus: viral
-leafroll_disease: viral
+ringspot: viral
+leaf_curl: viral
 
 # Pest
-spider_mites_two_spotted_spider_mite: pest
+two_spotted_spider_mites: pest
+insect_pest_disease: pest
+mealybug: pest
+mite_disease: pest

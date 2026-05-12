@@ -1,6 +1,6 @@
 # LeafScan
 
-Plant disease classification trained on merged **PlantVillage + PlantDoc + PlantWild**, evaluated with per-dataset sliced metrics.
+Plant disease classification trained on merged **PlantVillage + Banana + Papaya**, with **PlantDoc** held out as a cross-domain eval source. Per-dataset sliced metrics in wandb.
 
 Project phases and status live in [ROADMAP.md](ROADMAP.md).
 
@@ -84,7 +84,7 @@ Config groups (each a YAML in the matching `configs/` subdir):
 - **head**: `single`, `single_aux_plant`, `two_head`
 - **imbalance**: `plain_ce`, `class_weighted_ce`, `weighted_sampler`, `logit_adjustment`, `focal`
 
-Validation metric for early stopping and best-checkpoint selection is `val/macro_f1`. Test-time metrics include per-slice macro-F1 (head/body/tail) and per-source slices (`test/macro_f1__plantvillage`, `__plantdoc`, `__plantwild`) — the per-source numbers are the real generalization signal.
+Validation metric for early stopping and best-checkpoint selection is `val/macro_f1`. Test-time metrics include per-slice macro-F1 (head/body/tail) and per-source slices (`test/macro_f1__plantvillage`, `__banana`, `__papaya`) — the per-source numbers are the real generalization signal.
 
 ## Sweeps
 

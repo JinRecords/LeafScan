@@ -77,6 +77,8 @@ def _split_plant_disease(s: str) -> tuple[str, str]:
     """Split a normalized lowercase folder name into (plant_raw, disease_raw)."""
     if "___" in s:
         return tuple(s.split("___", 1))  # PlantVillage convention
+    if "__" in s:
+        return tuple(s.split("__", 1))   # Banana/Papaya convention
 
     # Match longest known multi-word plant prefix first.
     for plant in sorted(KNOWN_MULTI_WORD_PLANTS, key=len, reverse=True):

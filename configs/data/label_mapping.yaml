@@ -7,51 +7,41 @@
 #
 # Keys/values are LOWERCASED, with disease tokens using underscores
 # (matching stage1 output: "<plant> <disease_with_underscores>").
+#
+# Scope: PlantVillage + Banana + Papaya (training) and PlantDoc (eval-only).
 
 plant_aliases:
   # Spelling / parenthetical-suffix cleanup
   soyabean: soybean
-  grapevine: grape
   cherry_including_sour: cherry
   corn_maize: corn
   pepper_bell: bell_pepper
 
 plant_merges:
-  # Source "plant/disease": target "plant/disease"
-  # Orange/Citrus greening: PlantVillage labels it "orange/haunglongbing_citrus_greening";
-  # PlantWild has the canonical "citrus/greening_disease". Merge under citrus.
-  "orange/haunglongbing_citrus_greening": "citrus/greening_disease"
-  # Other historical aliases worth merging if either side appears
-  "orange/citrus_greening": "citrus/greening_disease"
-  "grapevine/leafroll_disease": "grape/leafroll_disease"
-
-  # --- Stage 2 audit fixes: duplicate-class merges ---
+  # Duplicate-class merges (PV's verbose name -> shared canonical disease)
   "apple/cedar_apple_rust": "apple/rust"
   "corn/common_rust": "corn/rust"
   "corn/leaf_blight": "corn/northern_leaf_blight"
   "tomato/bacterial_leaf_spot": "tomato/bacterial_spot"
 
-  # --- Stage 2 audit fixes: disease-name standardizations (class-scoped) ---
-  # Standardize frogeye spelling across plants
-  "soybean/frog_eye_leaf_spot": "soybean/frogeye_leaf_spot"
-  # Unify mosaic naming with other plants
-  "soybean/mosaic": "soybean/mosaic_virus"
-  # Clean up ugly PlantVillage name
+  # PV disease-name standardizations (class-scoped)
   "tomato/spider_mites_two_spotted_spider_mite": "tomato/two_spotted_spider_mites"
-  # Clean up PlantVillage's concatenated name
   "grape/blight_isariopsis_leaf_spot": "grape/isariopsis_leaf_spot"
 
 disease_aliases:
-  # PlantVillage long composite names -> canonical single-condition names
+  # PV long composite names -> canonical single-condition names
   cercospora_leaf_spot_gray_leaf_spot: gray_leaf_spot
   esca_black_measles: black_measles
+  haunglongbing_citrus_greening: citrus_greening
 
   # PlantDoc "leaf" artifacts that survive stage 1 cleanup as a renamed disease
   mold: leaf_mold                    # tomato mold_leaf -> tomato mold -> tomato leaf_mold
   yellow_virus: yellow_leaf_curl_virus
 
-  # Long composite from PlantWild
-  bacterial_leaf_streak_black_chaff: bacterial_leaf_streak
-
   # Common typos / variants
   septoria_leafspot: septoria_leaf_spot
+
+  # Papaya naming cleanup
+  bacteria_spot: bacterial_spot
+  mosaic: mosaic_virus
+  curl: leaf_curl

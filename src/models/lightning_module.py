@@ -22,7 +22,6 @@ from src.losses import build_loss
 from src.losses.logit_adjustment import LogitAdjustedCE
 from src.models.backbone import build_backbone
 from src.models.heads import build_head
-from src.models.uda import build_uda, grad_reverse
 from src.utils.metrics import (
     balanced_accuracy,
     macro_f1,
@@ -58,12 +57,6 @@ class LeafScanLitModule(pl.LightningModule):
         self.backbone, feat_dim = build_backbone(cfg.model)
         self.head = build_head(cfg.head, feat_dim, self.num_single, self.num_plants, self.num_diseases)
         self.head_type = cfg.head.type
-
-        # Optional UDA discriminator (DANN). None when uda.name == "none".
-        self.uda_cfg = cfg.get("uda", None)
-        self.domain_discriminator = build_uda(self.uda_cfg, feat_dim) if self.uda_cfg else None
-        self._uda_lambda = float(self.uda_cfg.get("lambda_value", 0.1)) if self.domain_discriminator else 0.0
-        self._uda_warmup_frac = float(self.uda_cfg.get("warmup_frac", 0.0)) if self.domain_discriminator else 0.0
 
         self.loss_single = build_loss(cfg.imbalance, train_class_counts)
         self.loss_plant = nn.CrossEntropyLoss()
@@ -131,17 +124,6 @@ class LeafScanLitModule(pl.LightningModule):
     # ------------------------------------------------------------------
     # Steps
     # ------------------------------------------------------------------
-    def _current_uda_lambda(self) -> float:
-        """Optionally ramp lambda from 0 -> lambda_value over the first warmup_frac of training."""
-        if not self.domain_discriminator:
-            return 0.0
-        if self._uda_warmup_frac <= 0.0:
-            return self._uda_lambda
-        max_steps = max(1, int(self.trainer.estimated_stepping_batches))
-        progress = float(self.global_step) / max_steps
-        ramp = min(progress / max(self._uda_warmup_frac, 1e-6), 1.0)
-        return self._uda_lambda * ramp
-
     def training_step(self, batch: dict[str, Any], _: int) -> torch.Tensor:
         x = batch["image"]
         y_single = batch["y_single"]
@@ -150,11 +132,6 @@ class LeafScanLitModule(pl.LightningModule):
 
         bs = x.size(0)
         if self._cutmix is not None and self.head_type == "single":
-            assert self.domain_discriminator is None, (
-                "CutMix mixes images across samples, so per-sample domain labels become "
-                "ambiguous. Disable cutmix (use aug=trivialaugmentwide or baseline) when "
-                "training with uda=dann."
-            )
             x, y_single = self._cutmix(x, y_single)  # y_single becomes soft targets
             logits = self(x)["single"]
             # Preserve logit-adjustment invariant: train-time must add the same
@@ -166,35 +143,16 @@ class LeafScanLitModule(pl.LightningModule):
             self.log("train/loss", loss, prog_bar=True, on_step=False, on_epoch=True, batch_size=bs)
             return loss
 
-        # Compute features once so the discriminator can branch off them.
-        feats = self.backbone(x)
-        out = self.head(feats)
+        out = self.head(self.backbone(x))
         if self.head_type == "single":
-            cls_loss = self.loss_single(out["single"], y_single)
+            loss = self.loss_single(out["single"], y_single)
         elif self.head_type == "single_aux_plant":
             w = float(self.cfg.head.get("aux_loss_weight", 0.1))
-            cls_loss = self.loss_single(out["single"], y_single) + w * self.loss_plant(out["plant"], y_plant)
+            loss = self.loss_single(out["single"], y_single) + w * self.loss_plant(out["plant"], y_plant)
         else:  # two_head
             wp = float(self.cfg.head.get("plant_loss_weight", 0.5))
             wd = float(self.cfg.head.get("disease_loss_weight", 0.5))
-            cls_loss = wp * self.loss_plant(out["plant"], y_plant) + wd * self.loss_disease(out["disease"], y_disease)
-
-        loss = cls_loss
-        self.log("train/loss_cls", cls_loss, on_step=False, on_epoch=True, batch_size=bs)
-
-        # DANN: gradient-reversed domain classification.
-        if self.domain_discriminator is not None:
-            domain_label = batch["domain_label"].long()
-            lambda_now = self._current_uda_lambda()
-            reversed_feats = grad_reverse(feats, lambda_now)
-            domain_logits = self.domain_discriminator(reversed_feats)
-            dom_loss = F.cross_entropy(domain_logits, domain_label)
-            loss = cls_loss + dom_loss  # GRL handles the lambda scaling on backward
-            with torch.no_grad():
-                dom_acc = float((domain_logits.argmax(-1) == domain_label).float().mean())
-            self.log("train/loss_domain", dom_loss, on_step=False, on_epoch=True, batch_size=bs)
-            self.log("train/domain_acc", dom_acc, on_step=False, on_epoch=True, batch_size=bs)
-            self.log("train/uda_lambda", lambda_now, on_step=False, on_epoch=True, batch_size=bs)
+            loss = wp * self.loss_plant(out["plant"], y_plant) + wd * self.loss_disease(out["disease"], y_disease)
 
         self.log("train/loss", loss, prog_bar=True, on_step=False, on_epoch=True, batch_size=bs)
         return loss
