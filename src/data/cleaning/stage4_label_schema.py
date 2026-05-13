@@ -49,6 +49,7 @@ def run(cfg, run=None) -> Path:
         ptype = pathogen_map.get(disease, "unknown")
         pathogen_per_class[cls] = ptype
         if ptype == "unknown":
+            print(plant, disease, "-> unknown pathogen type")
             n_unknown += 1
 
     plant_idx = {p: i for i, p in enumerate(sorted(plants))}
