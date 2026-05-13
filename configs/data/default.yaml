@@ -9,3 +9,17 @@ sources: null
 # test/per_source_metrics table). plantvillage stays here as the canonical
 # benchmark for cross-paper comparison.
 source_metrics: [plantvillage]
+
+# Train-time background substitution for samples whose source is in
+# `apply_to_sources`. Designed for the segmented PlantVillage release (leaf
+# on uniform black backdrop); foreground mask is derived on the fly via
+# threshold + erosion. Backgrounds come from `src.data.fetch_backgrounds`.
+# Drop the segmented dataset at `data/raw/plantvillage_segmented/` and the
+# cleaning pipeline picks it up like any other source.
+bg_sub:
+  enabled: false
+  p: 1.0                                  # per-sample substitution probability
+  bg_root: null                           # null -> <processed_root>/backgrounds
+  apply_to_sources: [plantvillage_segmented]
+  threshold: 10                           # per-channel max treated as "black"
+  erode: 1                                # mask erosion in pixels (0 disables)

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytorch_lightning as pl
 from torch.utils.data import DataLoader
 
+from src.data.bg_substitute import BackgroundSubstituter
 from src.data.datasets import LeafScanDataset
 from src.data.sampling import make_weighted_sampler
 from src.data.transforms import build_transforms
@@ -35,9 +36,11 @@ class LeafScanDataModule(pl.LightningDataModule):
 
     def setup(self, stage: str | None = None) -> None:
         train_tf, eval_tf = build_transforms(self.aug_name, self.image_size)
+        bg_sub_cfg = self.cfg.data.get("bg_sub", None) or {}
+        bg_sub_train = self._build_bg_substituter(bg_sub_cfg)
         self.train_ds = LeafScanDataset(
             self.processed_root, "train", self.label_schema, train_tf, self.head_type,
-            sources=self.sources,
+            sources=self.sources, bg_substituter=bg_sub_train,
         )
         self.val_ds = LeafScanDataset(
             self.processed_root, "val", self.label_schema, eval_tf, self.head_type,
@@ -46,6 +49,22 @@ class LeafScanDataModule(pl.LightningDataModule):
         self.test_ds = LeafScanDataset(
             self.processed_root, "test", self.label_schema, eval_tf, self.head_type,
             sources=self.sources,
+        )
+
+    def _build_bg_substituter(self, cfg) -> BackgroundSubstituter | None:
+        if not cfg or not cfg.get("enabled", False):
+            return None
+        p = float(cfg.get("p", 1.0))
+        if p <= 0:
+            return None
+        bg_root = Path(cfg.get("bg_root") or self.processed_root / "backgrounds")
+        apply_to_sources = list(cfg.get("apply_to_sources") or ["plantvillage_segmented"])
+        return BackgroundSubstituter(
+            bg_root=bg_root,
+            p=p,
+            apply_to_sources=apply_to_sources,
+            threshold=int(cfg.get("threshold", 10)),
+            erode=int(cfg.get("erode", 1)),
         )
 
     def train_dataloader(self) -> DataLoader:

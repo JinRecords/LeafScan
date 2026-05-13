@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image
 from torch.utils.data import Dataset
 
+from src.data.bg_substitute import BackgroundSubstituter
 from src.data.cleaning._common import parse_class_dirname, parse_source
 
 
@@ -26,11 +27,13 @@ class LeafScanDataset(Dataset):
         transform: Callable | None = None,
         head_type: str = "single",
         sources: list[str] | None = None,
+        bg_substituter: BackgroundSubstituter | None = None,
     ) -> None:
         self.root = Path(processed_root)
         self.split = split
         self.transform = transform
         self.head_type = head_type
+        self.bg_substituter = bg_substituter
         source_filter = set(sources) if sources else None
 
         self.single_idx: dict[str, int] = label_schema["single"]
@@ -75,6 +78,10 @@ class LeafScanDataset(Dataset):
         s = self.samples[idx]
         with Image.open(s["path"]) as im:
             img = im.convert("RGB")
+
+        sub = self.bg_substituter
+        if sub is not None and sub.should_apply(s["source"]):
+            img = sub.substitute(img)
 
         if self.transform is not None:
             img = self.transform(img)
