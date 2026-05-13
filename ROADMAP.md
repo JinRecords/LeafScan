@@ -6,16 +6,16 @@ PlantDoc is held out as cross-domain eval. A small set of hand-taken farm images
 ## Phase 1: Data swap
 - [ ] Run [notebooks/setup.ipynb](notebooks/setup.ipynb) to pull all four datasets
 - [ ] Run `python -m src.cli.clean`
-- [ ] Review `class_distribution.csv` and `stage2_audit.csv`; resolve any `unknown` pathogen warnings
+- [ ] Review `class_distribution.csv`, `splits_summary.csv`, `stage2_audit.csv`; resolve any `unknown` pathogen warnings from stage 4
 
 ## Phase 2: Single-head baseline
 - [ ] Train `model=convnext_v2 head=single imbalance=plain_ce` on PV + banana + papaya
   (set `data.sources=[plantvillage,banana,papaya]` so PlantDoc stays out of train/val/test)
-- [ ] Record per-source `test/macro_f1__plantvillage`, `__banana`, `__papaya`
+- [ ] Record `test/overall_metrics` + `test/per_plant_metrics` from wandb
 
 ## Phase 3: Dual-head ablation
 - [ ] Same recipe, `head=two_head` (plant species + disease)
-- [ ] Compare against Phase 2 and published per-dataset SOTA
+- [ ] Compare per-plant and overall test tables against Phase 2; compare to published per-dataset SOTA
 
 ## Phase 4: Cross-domain eval (PlantDoc overlap)
 - [ ] Build an eval script that filters PlantDoc to classes overlapping with the trained label schema

@@ -5,3 +5,7 @@ image_size: 224
 # Restrict splits to a subset of source datasets (e.g. ["plantvillage"]).
 # null = use all sources.
 sources: null
+# Sources to additionally slice eval metrics on (val/acc__<source> +
+# test/per_source_metrics table). plantvillage stays here as the canonical
+# benchmark for cross-paper comparison.
+source_metrics: [plantvillage]

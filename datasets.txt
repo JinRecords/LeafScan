@@ -1,0 +1,11 @@
+The Nelson Mandela African Institution of Science and Technology Bananas dataset
+https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/LQUWXW
+
+Papaya leaf disease image dataset
+https://data.mendeley.com/datasets/3kwgxg4stb/1
+
+PlantVillage
+https://github.com/spmohanty/plantvillage-dataset
+
+PlantDoc
+https://github.com/pratikkayal/PlantDoc-Dataset

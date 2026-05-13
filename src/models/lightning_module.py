@@ -1,10 +1,13 @@
 """LightningModule assembling backbone + head + loss + metrics.
 
-Supports the three head types (`single`, `single_aux_plant`, `two_head`) and all
-imbalance strategies via the loss registry. For `two_head` the reported
-`single`-space prediction is `argmax(plant) * num_diseases + argmax(disease)`
-mapped back through `label_schema` — the DataModule exposes a precomputed
-(plant, disease) -> single map for this.
+Metrics policy:
+  train  loss + acc (scalars)
+  val    overall acc + per-plant acc (scalars, plotted as graphs in wandb)
+  test   two wandb Tables: per-plant (acc/precision/recall/f1) and overall
+
+For `two_head` the single-space prediction is reassembled from
+`argmax(plant) ⊗ argmax(disease)` via `_combo_to_single`, so the same metrics
+apply to single- and two-head models without per-head special-casing.
 """
 from __future__ import annotations
 
@@ -17,20 +20,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from omegaconf import OmegaConf
+from torchmetrics.functional.classification import (
+    multiclass_f1_score,
+    multiclass_precision,
+    multiclass_recall,
+)
 
 from src.losses import build_loss
 from src.losses.logit_adjustment import LogitAdjustedCE
 from src.models.backbone import build_backbone
 from src.models.heads import build_head
-from src.utils.metrics import (
-    balanced_accuracy,
-    macro_f1,
-    per_class_metrics,
-    per_source_accuracy,
-    per_source_macro_f1,
-    slice_by_frequency,
-    sliced_macro_f1,
-)
 
 
 def _is_wandb_logger(logger) -> bool:
@@ -40,7 +39,7 @@ def _is_wandb_logger(logger) -> bool:
 class LeafScanLitModule(pl.LightningModule):
     def __init__(self, cfg, label_schema: dict, train_class_counts: np.ndarray) -> None:
         super().__init__()
-        # Store cfg as a plain dict in hparams so checkpoints load cleanly under
+        # Plain dict in hparams so checkpoints load cleanly under
         # torch>=2.6 `weights_only=True` (DictConfig is not a safe global).
         self.save_hyperparameters(
             {"cfg": OmegaConf.to_container(cfg, resolve=True)},
@@ -62,14 +61,13 @@ class LeafScanLitModule(pl.LightningModule):
         self.loss_plant = nn.CrossEntropyLoss()
         self.loss_disease = nn.CrossEntropyLoss()
 
-        self._class_slices = slice_by_frequency(train_class_counts)
-
-        # Sorted class names for the single-label space, indexable by class id.
         self._single_names: list[str] = [
             name for name, _ in sorted(label_schema["single"].items(), key=lambda kv: kv[1])
         ]
+        self._plant_names_by_idx: dict[int, str] = {
+            idx: name for name, idx in label_schema["plant"].items()
+        }
 
-        # CutMix/MixUp (batch-level, only applied if aug == cutmix)
         self._cutmix = None
         if cfg.aug.name == "cutmix":
             try:
@@ -81,15 +79,23 @@ class LeafScanLitModule(pl.LightningModule):
             except Exception as e:
                 print(f"[cutmix] disabled: {e}")
 
-        # For single-space reporting from two_head, build a plant-disease → single map.
         self._combo_to_single = self._build_combo_map()
 
-        # Validation buffers
+        # Sources to additionally slice eval metrics on (e.g. ["plantvillage"]
+        # for cross-paper comparison). Pulled from data.source_metrics; empty
+        # list disables source slicing entirely.
+        self._source_metrics: list[str] = list(cfg.data.get("source_metrics", []) or [])
+
+        # Eval buffers. For two_head, _test_preds_masked holds the alternate
+        # decoder's predictions so we can log a side-by-side comparison table.
         self._val_preds: list[torch.Tensor] = []
         self._val_targets: list[torch.Tensor] = []
+        self._val_plants: list[torch.Tensor] = []
         self._val_sources: list[str] = []
         self._test_preds: list[torch.Tensor] = []
+        self._test_preds_masked: list[torch.Tensor] = []
         self._test_targets: list[torch.Tensor] = []
+        self._test_plants: list[torch.Tensor] = []
         self._test_sources: list[str] = []
 
     def _build_combo_map(self) -> torch.Tensor:
@@ -108,18 +114,45 @@ class LeafScanLitModule(pl.LightningModule):
         return self.head(self.backbone(x))
 
     def _inference_logits(self, logits: torch.Tensor, key: str) -> torch.Tensor:
-        """Subtract logit adjustment before argmax for the single-head case."""
         if key == "single" and isinstance(self.loss_single, LogitAdjustedCE):
             return self.loss_single.adjust_for_inference(logits)
         return logits
 
-    def _single_pred_from_outputs(self, out: dict[str, torch.Tensor]) -> torch.Tensor:
+    def _decode_outputs(self, out: dict[str, torch.Tensor], mode: str = "joint") -> torch.Tensor:
+        """Decode head outputs to single-space class indices.
+
+        For two_head:
+          - "joint"  argmaxes over valid (plant, disease) pairs using
+                     `logit_plant[p] + logit_disease[d]`. Default everywhere
+                     (train acc, val acc, test/acc, early stopping).
+          - "masked" picks plant first via argmax, then argmaxes the disease
+                     head restricted to that plant's valid diseases.
+        Both decoders are guaranteed to return a valid class index. For
+        single-head and single_aux_plant, `mode` is ignored.
+        """
         if self.head_type == "two_head":
-            p = self._inference_logits(out["plant"], "plant").argmax(-1)
-            d = self._inference_logits(out["disease"], "disease").argmax(-1)
-            combo = self._combo_to_single.to(p.device)
-            return combo[p, d].clamp_min(0)  # -1s (invalid combos) become 0; rare
+            p_logits = self._inference_logits(out["plant"], "plant")
+            d_logits = self._inference_logits(out["disease"], "disease")
+            combo = self._combo_to_single.to(p_logits.device)
+            if mode == "joint":
+                joint = p_logits.unsqueeze(2) + d_logits.unsqueeze(1)  # (B, P, D)
+                joint = joint.masked_fill(combo < 0, float("-inf"))
+                flat_idx = joint.flatten(1).argmax(-1)
+                num_d = d_logits.size(-1)
+                p = flat_idx // num_d
+                d = flat_idx % num_d
+                return combo[p, d]
+            if mode == "masked":
+                p = p_logits.argmax(-1)
+                valid = combo[p] >= 0  # (B, D)
+                d = d_logits.masked_fill(~valid, float("-inf")).argmax(-1)
+                return combo[p, d]
+            raise ValueError(f"Unknown decode mode: {mode}")
         return self._inference_logits(out["single"], "single").argmax(-1)
+
+    def _single_pred_from_outputs(self, out: dict[str, torch.Tensor]) -> torch.Tensor:
+        """Default single-space prediction (joint argmax for two_head)."""
+        return self._decode_outputs(out, mode="joint")
 
     # ------------------------------------------------------------------
     # Steps
@@ -129,19 +162,16 @@ class LeafScanLitModule(pl.LightningModule):
         y_single = batch["y_single"]
         y_plant = batch["y_plant"]
         y_disease = batch["y_disease"]
-
         bs = x.size(0)
+
         if self._cutmix is not None and self.head_type == "single":
-            x, y_single = self._cutmix(x, y_single)  # y_single becomes soft targets
-            logits = self(x)["single"]
-            # Preserve logit-adjustment invariant: train-time must add the same
-            # prior that inference subtracts. Vanilla F.cross_entropy bypasses
-            # self.loss_single, so we apply the adjustment manually here.
+            x_aug, y_aug = self._cutmix(x, y_single)  # y_aug is soft targets
+            logits = self(x_aug)["single"]
             if isinstance(self.loss_single, LogitAdjustedCE):
                 logits = logits + self.loss_single.adjustment
-            loss = F.cross_entropy(logits, y_single)
+            loss = F.cross_entropy(logits, y_aug)
             self.log("train/loss", loss, prog_bar=True, on_step=False, on_epoch=True, batch_size=bs)
-            return loss
+            return loss  # acc undefined with soft labels
 
         out = self.head(self.backbone(x))
         if self.head_type == "single":
@@ -154,147 +184,176 @@ class LeafScanLitModule(pl.LightningModule):
             wd = float(self.cfg.head.get("disease_loss_weight", 0.5))
             loss = wp * self.loss_plant(out["plant"], y_plant) + wd * self.loss_disease(out["disease"], y_disease)
 
+        with torch.no_grad():
+            preds = self._single_pred_from_outputs(out)
+            acc = float((preds == y_single).float().mean())
+
         self.log("train/loss", loss, prog_bar=True, on_step=False, on_epoch=True, batch_size=bs)
+        self.log("train/acc", acc, prog_bar=True, on_step=False, on_epoch=True, batch_size=bs)
         return loss
 
-    def _eval_step(self, batch, preds_buf, tgts_buf, srcs_buf, prefix: str) -> None:
-        x = batch["image"]
-        bs = x.size(0)
-        out = self(x)
-        y_single = batch["y_single"]
-        preds = self._single_pred_from_outputs(out)
+    def _eval_step(self, batch, preds_buf, tgts_buf, plants_buf, sources_buf) -> dict[str, torch.Tensor]:
+        out = self(batch["image"])
+        preds = self._decode_outputs(out, mode="joint")
         preds_buf.append(preds.detach().cpu())
-        tgts_buf.append(y_single.detach().cpu())
-        srcs_buf.extend(batch["source"])
-
-        # Loss on appropriate head(s) for logging
-        if self.head_type == "two_head":
-            loss = self.loss_plant(out["plant"], batch["y_plant"]) + self.loss_disease(out["disease"], batch["y_disease"])
-        else:
-            loss = self.loss_single(out["single"], y_single)
-        self.log(f"{prefix}/loss", loss, on_step=False, on_epoch=True, prog_bar=(prefix == "val"), batch_size=bs)
+        tgts_buf.append(batch["y_single"].detach().cpu())
+        plants_buf.append(batch["y_plant"].detach().cpu())
+        sources_buf.extend(batch["source"])
+        return out
 
     def validation_step(self, batch, _: int) -> None:
-        self._eval_step(batch, self._val_preds, self._val_targets, self._val_sources, "val")
+        self._eval_step(batch, self._val_preds, self._val_targets, self._val_plants, self._val_sources)
 
     def test_step(self, batch, _: int) -> None:
-        self._eval_step(batch, self._test_preds, self._test_targets, self._test_sources, "test")
+        out = self._eval_step(batch, self._test_preds, self._test_targets, self._test_plants, self._test_sources)
+        # Two-head: also compute the masked decoder's prediction so we can
+        # report a side-by-side comparison at epoch end.
+        if self.head_type == "two_head":
+            preds_masked = self._decode_outputs(out, mode="masked")
+            self._test_preds_masked.append(preds_masked.detach().cpu())
 
-    def _epoch_end(self, preds_buf, tgts_buf, srcs_buf, prefix: str) -> None:
-        if not preds_buf:
+    # ------------------------------------------------------------------
+    # Epoch ends
+    # ------------------------------------------------------------------
+    def on_validation_epoch_end(self) -> None:
+        if not self._val_preds:
             return
-        preds = torch.cat(preds_buf)
-        targets = torch.cat(tgts_buf)
-        sources = list(srcs_buf)
-        n_cls = self.num_single
+        preds = torch.cat(self._val_preds)
+        targets = torch.cat(self._val_targets)
+        plants = torch.cat(self._val_plants)
+        sources = self._val_sources
 
-        self.log(f"{prefix}/macro_f1", macro_f1(preds, targets, n_cls), prog_bar=True)
-        self.log(f"{prefix}/balanced_accuracy", balanced_accuracy(preds, targets, n_cls))
-        self.log(f"{prefix}/top1_accuracy", float((preds == targets).float().mean()))
+        acc = float((preds == targets).float().mean())
+        self.log("val/acc", acc, prog_bar=True)
 
-        for slice_name, mask in self._class_slices.items():
-            self.log(f"{prefix}/macro_f1_{slice_name}", sliced_macro_f1(preds, targets, n_cls, mask))
+        # Per-plant val acc as separate scalars — wandb auto-groups them in the workspace
+        for plant_idx in sorted(set(plants.tolist())):
+            mask = plants == plant_idx
+            if not mask.any():
+                continue
+            plant_acc = float((preds[mask] == targets[mask]).float().mean())
+            plant_name = self._plant_names_by_idx.get(int(plant_idx), f"plant_{plant_idx}")
+            self.log(f"val/acc__{plant_name}", plant_acc)
 
-        for src, f1 in per_source_macro_f1(preds, targets, sources, n_cls).items():
-            self.log(f"{prefix}/macro_f1__{src}", f1)
+        # Per-source val acc for the configured source_metrics (e.g. plantvillage)
+        for src in self._source_metrics:
+            idx = [i for i, s in enumerate(sources) if s == src]
+            if not idx:
+                continue
+            idx_t = torch.as_tensor(idx)
+            src_acc = float((preds[idx_t] == targets[idx_t]).float().mean())
+            self.log(f"val/acc__{src}", src_acc)
 
-        for src, accs in per_source_accuracy(preds, targets, sources, n_cls).items():
-            self.log(f"{prefix}/top1_accuracy__{src}", accs["top1"])
-            self.log(f"{prefix}/balanced_accuracy__{src}", accs["balanced"])
+        self._val_preds.clear()
+        self._val_targets.clear()
+        self._val_plants.clear()
+        self._val_sources.clear()
 
-        # Rich tables / plots (wandb only) at test only — keeps val epochs cheap.
-        if _is_wandb_logger(self.logger) and prefix == "test":
-            self._log_per_class_table(preds, targets, sources, prefix)
-            self._log_top_confused_pairs(preds, targets, top_k=30)
-
-        preds_buf.clear()
-        tgts_buf.clear()
-        srcs_buf.clear()
-
-    def _log_per_class_table(
-        self, preds: torch.Tensor, targets: torch.Tensor, sources: list[str], prefix: str,
-    ) -> None:
-        import wandb
-        m = per_class_metrics(preds, targets, self.num_single)
-        # Build per-(class, source) support so the table shows the per-source breakdown.
-        src_arr = np.asarray(sources)
-        tgt_arr = targets.cpu().numpy()
-        unique_sources = sorted(set(sources))
-        per_src_support: dict[str, np.ndarray] = {
-            s: np.bincount(tgt_arr[src_arr == s], minlength=self.num_single)
-            for s in unique_sources
-        }
-
-        cols = ["class_id", "class_name", "support", "f1", "precision", "recall"] + \
-               [f"support__{s}" for s in unique_sources]
-        rows = []
-        for c in range(self.num_single):
-            row = [
-                c, self._single_names[c],
-                int(m["support"][c]),
-                float(m["f1"][c]),
-                float(m["precision"][c]),
-                float(m["recall"][c]),
-            ] + [int(per_src_support[s][c]) for s in unique_sources]
-            rows.append(row)
-
-        table = wandb.Table(columns=cols, data=rows)
-        self.logger.experiment.log(
-            {f"{prefix}/per_class_metrics": table, "epoch": int(self.current_epoch)}
-        )
-
-    def _log_top_confused_pairs(
-        self, preds: torch.Tensor, targets: torch.Tensor, top_k: int = 30,
-    ) -> None:
-        """Top-K (true_class, pred_class) misclassification pairs by count.
-
-        Far more useful than a 60x60 confusion matrix: directly answers
-        "which mistakes is the model making most often?".
-        """
-        import wandb
-        p = preds.cpu().numpy()
-        t = targets.cpu().numpy()
-        wrong = p != t
-        if not wrong.any():
+    def on_test_epoch_end(self) -> None:
+        if not self._test_preds:
             return
+        preds = torch.cat(self._test_preds)
+        targets = torch.cat(self._test_targets)
+        plants = torch.cat(self._test_plants)
+        sources = list(self._test_sources)
 
-        # Count each (true, pred) pair.
+        acc = float((preds == targets).float().mean())
+        self.log("test/acc", acc, prog_bar=True)
+
+        if _is_wandb_logger(self.logger):
+            self._log_per_plant_test_table(preds, targets, plants)
+            self._log_overall_test_table(preds, targets)
+            if self._source_metrics:
+                self._log_per_source_test_table(preds, targets, sources)
+
+        # Two-head: log a side-by-side comparison from the masked decoder so
+        # we can A/B the two strategies on the same checkpoint.
+        if self.head_type == "two_head" and self._test_preds_masked:
+            preds_masked = torch.cat(self._test_preds_masked)
+            acc_masked = float((preds_masked == targets).float().mean())
+            self.log("test/acc_masked", acc_masked)
+            if _is_wandb_logger(self.logger):
+                self._log_per_plant_test_table(
+                    preds_masked, targets, plants,
+                    wandb_key="test/per_plant_metrics_masked",
+                )
+                self._log_overall_test_table(
+                    preds_masked, targets,
+                    wandb_key="test/overall_metrics_masked",
+                )
+                if self._source_metrics:
+                    self._log_per_source_test_table(
+                        preds_masked, targets, sources,
+                        wandb_key="test/per_source_metrics_masked",
+                    )
+
+        self._test_preds.clear()
+        self._test_preds_masked.clear()
+        self._test_targets.clear()
+        self._test_plants.clear()
+        self._test_sources.clear()
+
+    def _macro_prf(self, preds: torch.Tensor, targets: torch.Tensor) -> tuple[float, float, float]:
         n = self.num_single
-        true_w = t[wrong]
-        pred_w = p[wrong]
-        flat = true_w.astype(np.int64) * n + pred_w.astype(np.int64)
-        codes, counts = np.unique(flat, return_counts=True)
-        order = np.argsort(-counts)[:top_k]
+        prec = float(multiclass_precision(preds, targets, num_classes=n, average="macro"))
+        rec = float(multiclass_recall(preds, targets, num_classes=n, average="macro"))
+        f1 = float(multiclass_f1_score(preds, targets, num_classes=n, average="macro"))
+        return prec, rec, f1
 
-        # Per-class support so we can express the mistake as a fraction of true class.
-        support = np.bincount(t, minlength=n)
-
-        cols = ["true_class", "pred_class", "count", "frac_of_true_support",
-                "true_support", "same_plant"]
+    def _log_per_plant_test_table(self, preds, targets, plants,
+                                   wandb_key: str = "test/per_plant_metrics") -> None:
+        import wandb
         rows = []
-        for i in order:
-            code = codes[i]
-            true_id, pred_id = int(code // n), int(code % n)
-            true_name = self._single_names[true_id]
-            pred_name = self._single_names[pred_id]
-            same_plant = true_name.split(" ", 1)[0] == pred_name.split(" ", 1)[0]
-            sup = int(support[true_id])
-            rows.append([
-                true_name, pred_name, int(counts[i]),
-                float(counts[i] / max(sup, 1)),
-                sup, bool(same_plant),
-            ])
+        for plant_idx in sorted(set(plants.tolist())):
+            mask = plants == plant_idx
+            p, t = preds[mask], targets[mask]
+            if len(p) == 0:
+                continue
+            acc = float((p == t).float().mean())
+            prec, rec, f1 = self._macro_prf(p, t)
+            plant_name = self._plant_names_by_idx.get(int(plant_idx), f"plant_{plant_idx}")
+            rows.append([plant_name, int(len(p)), acc, prec, rec, f1])
 
+        cols = ["plant", "n_samples", "accuracy", "precision", "recall", "f1"]
+        try:
+            self.logger.experiment.log({wandb_key: wandb.Table(columns=cols, data=rows)})
+        except Exception as e:
+            print(f"[wandb] {wandb_key} log failed: {e}")
+
+    def _log_overall_test_table(self, preds, targets,
+                                 wandb_key: str = "test/overall_metrics") -> None:
+        import wandb
+        acc = float((preds == targets).float().mean())
+        prec, rec, f1 = self._macro_prf(preds, targets)
+        cols = ["accuracy", "precision", "recall", "f1"]
         try:
             self.logger.experiment.log({
-                "test/top_confused_pairs": wandb.Table(columns=cols, data=rows),
+                wandb_key: wandb.Table(columns=cols, data=[[acc, prec, rec, f1]]),
             })
         except Exception as e:
-            print(f"[wandb] top confused pairs log failed: {e}")
+            print(f"[wandb] {wandb_key} log failed: {e}")
 
+    def _log_per_source_test_table(self, preds, targets, sources,
+                                    wandb_key: str = "test/per_source_metrics") -> None:
+        import wandb
+        rows = []
+        for src in self._source_metrics:
+            idx = [i for i, s in enumerate(sources) if s == src]
+            if not idx:
+                continue
+            idx_t = torch.as_tensor(idx)
+            p, t = preds[idx_t], targets[idx_t]
+            acc = float((p == t).float().mean())
+            prec, rec, f1 = self._macro_prf(p, t)
+            rows.append([src, len(idx), acc, prec, rec, f1])
+
+        cols = ["source", "n_samples", "accuracy", "precision", "recall", "f1"]
+        try:
+            self.logger.experiment.log({wandb_key: wandb.Table(columns=cols, data=rows)})
+        except Exception as e:
+            print(f"[wandb] {wandb_key} log failed: {e}")
 
     def on_fit_start(self) -> None:
-        # One-shot: log the label space so the run is self-describing.
         if not _is_wandb_logger(self.logger):
             return
         import wandb
@@ -313,12 +372,6 @@ class LeafScanLitModule(pl.LightningModule):
                 self.logger.experiment.log_artifact(art)
         except Exception as e:
             print(f"[wandb] label schema log failed: {e}")
-
-    def on_validation_epoch_end(self) -> None:
-        self._epoch_end(self._val_preds, self._val_targets, self._val_sources, "val")
-
-    def on_test_epoch_end(self) -> None:
-        self._epoch_end(self._test_preds, self._test_targets, self._test_sources, "test")
 
     # ------------------------------------------------------------------
     # Optim

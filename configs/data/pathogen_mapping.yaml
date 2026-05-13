@@ -1,5 +1,5 @@
 # Pathogen-type mapping, keyed by lowercased post-merge/post-alias disease name
-# (with underscores). Stage 6 looks up each class's disease here and falls back
+# (with underscores). Stage 4 looks up each class's disease here and falls back
 # to "unknown" with a single warning if missing.
 #
 # Allowed values: fungal, bacterial, viral, healthy, pest, abiotic, oomycete
@@ -23,9 +23,8 @@ isariopsis_leaf_spot: fungal
 black_measles: fungal
 leaf_scorch: fungal
 anthracnose: fungal
-black_sigatoka_disease: fungal
-yellow_sigatoka_disease: fungal
-panama_disease: fungal
+sigatoka: fungal
+fusarium_wilt: fungal
 
 # Oomycete
 late_blight: oomycete
@@ -42,6 +41,5 @@ leaf_curl: viral
 
 # Pest
 two_spotted_spider_mites: pest
-insect_pest_disease: pest
 mealybug: pest
 mite_disease: pest

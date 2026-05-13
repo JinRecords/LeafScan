@@ -2,8 +2,14 @@
 
 Usage:
     python -m src.cli.clean
-    python -m src.cli.clean stages='[3,4]' dedup.hamming_threshold=2
+    python -m src.cli.clean stages='[3,4]'
     python -m src.cli.clean wandb.enabled=true wandb.entity=my-team
+
+Stages:
+    1 — standardize folder names
+    2 — apply alias/merge mappings
+    3 — copy to processed/ + stratified splits
+    4 — build label_schema (single / plant / disease / pathogen_type)
 """
 from __future__ import annotations
 
@@ -15,20 +21,16 @@ from omegaconf import DictConfig, OmegaConf
 from src.data.cleaning import (
     stage1_standardize,
     stage2_map,
-    stage3_dedup,
-    stage4_threshold,
-    stage5_splits,
-    stage6_label_schema,
+    stage3_splits,
+    stage4_label_schema,
 )
 from src.data.cleaning._common import maybe_init_wandb
 
 STAGES = {
     1: stage1_standardize.run,
     2: stage2_map.run,
-    3: stage3_dedup.run,
-    4: stage4_threshold.run,
-    5: stage5_splits.run,
-    6: stage6_label_schema.run,
+    3: stage3_splits.run,
+    4: stage4_label_schema.run,
 }
 
 

@@ -50,20 +50,18 @@ python -m src.cli.clean
 Run a subset or override any config knob:
 
 ```bash
-python -m src.cli.clean stages='[3,4]' dedup.hamming_threshold=2
+python -m src.cli.clean stages='[3,4]'
 python -m src.cli.clean wandb.enabled=true wandb.entity=my-team
 ```
 
 | Stage | Purpose | Output |
 |---|---|---|
-| 1 | Folder-name standardization across the three sources | `data/interim/stage1_standardized/` + `stage1_audit.csv` |
+| 1 | Folder-name standardization across all sources | `data/interim/stage1_standardized/` + `stage1_audit.csv` |
 | 2 | Plant / disease alias + merge mapping ([configs/data/label_mapping.yaml](configs/data/label_mapping.yaml)) | `data/interim/stage2_mapped/` + `stage2_audit.csv` |
-| 3 | Cross-dataset pHash dedup (Hamming ≤ threshold) | `data/interim/stage3_deduped/` + `stage3_dedup_report.csv` |
-| 4 | Drop classes below `min_images_per_class` | `data/processed/` + `class_distribution.csv` |
-| 5 | Stratified 80/10/10 per `(source_dataset, class)` | `data/processed/splits.json` |
-| 6 | Build single / plant / disease / pathogen_type label spaces | `data/processed/label_schema.json` |
+| 3 | Copy to `processed/` + stratified 80/10/10 splits per `(source_dataset, class)` | `data/processed/` + `splits.json` + `splits_summary.csv` + `class_distribution.csv` |
+| 4 | Build single / plant / disease / pathogen_type label spaces | `data/processed/label_schema.json` |
 
-`configs/data/pathogen_mapping.yaml` is the one file that needs manual curation — stage 6 prints a warning listing any classes still mapped to `unknown`.
+`configs/data/pathogen_mapping.yaml` is the one file that needs manual curation — stage 4 prints a warning listing any classes still mapped to `unknown`.
 
 ## Training
 
@@ -84,7 +82,11 @@ Config groups (each a YAML in the matching `configs/` subdir):
 - **head**: `single`, `single_aux_plant`, `two_head`
 - **imbalance**: `plain_ce`, `class_weighted_ce`, `weighted_sampler`, `logit_adjustment`, `focal`
 
-Validation metric for early stopping and best-checkpoint selection is `val/macro_f1`. Test-time metrics include per-slice macro-F1 (head/body/tail) and per-source slices (`test/macro_f1__plantvillage`, `__banana`, `__papaya`) — the per-source numbers are the real generalization signal.
+Validation metric for early stopping and best-checkpoint selection is `val/acc`. wandb logs:
+
+- **train**: `train/loss`, `train/acc` (scalars per epoch)
+- **val**: `val/acc` plus `val/acc__<plant>` (one scalar per plant species — tomato, grape, banana, …)
+- **test**: two wandb Tables — `test/per_plant_metrics` (rows = plants, cols = accuracy / precision / recall / f1) and `test/overall_metrics` (single-row summary)
 
 ## Sweeps
 
@@ -100,7 +102,7 @@ Wraps `wandb sweep` + `wandb agent` with Bayesian optimization and Hyperband ear
 python -m src.cli.eval run_id=<wandb_run_id>     # or: checkpoint=<local_path>
 ```
 
-Loads weights, runs the test split, and writes sliced metrics + confusion matrices back to wandb.
+Loads weights, runs the test split, and writes the per-plant and overall metric tables back to wandb.
 
 ## Environment
 

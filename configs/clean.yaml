@@ -13,15 +13,12 @@ paths:
 
 # Subset of stages to run. Use the CLI override:
 #   python -m src.cli.clean stages='[3,4]'
-stages: [1, 2, 3, 4, 5, 6]
-
-dedup:
-  hamming_threshold: 0         # 0 = exact match only
-  hash_size: 8                 # pHash bits-per-side (default 8 -> 64-bit hash)
-  source_priority: [plantvillage, banana, papaya, plantdoc]   # earlier = kept on cross-dataset dedup
-
-threshold:
-  min_images_per_class: 100
+# Stages:
+#   1 — standardize folder names
+#   2 — apply alias/merge mappings
+#   3 — copy to processed/ + stratified splits
+#   4 — build label_schema (single / plant / disease / pathogen_type)
+stages: [1, 2, 3, 4]
 
 split:
   ratios: { train: 0.8, val: 0.1, test: 0.1 }

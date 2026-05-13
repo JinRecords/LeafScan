@@ -20,7 +20,7 @@ trainer:
   log_every_n_steps: 20
   deterministic: false
   early_stopping:
-    monitor: val/macro_f1
+    monitor: val/acc
     mode: max
     patience: 7
 

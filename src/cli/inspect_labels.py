@@ -95,7 +95,7 @@ def _flag_issues(rows: list[dict], summary: dict) -> None:
     _print_table(f"Plants with token length > {LONG_TOKEN_LEN} (likely unsplit name)", long_plants)
     _print_table("Diseases with token length < 3 (likely abbreviation/typo)", short_diseases)
     _print_table(f"Diseases with token length > {LONG_TOKEN_LEN} (likely unsplit name)", long_diseases)
-    _print_table(f"Classes with < {LOW_COUNT} images (will be dropped at stage 4)", low_count_classes)
+    _print_table(f"Classes with < {LOW_COUNT} images (small but still kept)", low_count_classes)
     _print_table("Plants with only one disease class (might be missing healthy/variants)", plants_with_one_disease)
     _print_table("Singleton classes (1 image — almost certainly a parsing error)", isolated_singletons)
 
@@ -105,7 +105,7 @@ def main() -> None:
     ap.add_argument("--root", type=Path, default=None,
                     help="Override path to scan. Defaults based on --stage.")
     ap.add_argument("--stage", choices=["stage1_standardized", "stage2_mapped",
-                                         "stage3_deduped", "processed"],
+                                         "processed"],
                     default="stage1_standardized")
     ap.add_argument("--interim", type=Path, default=Path("data/interim"))
     ap.add_argument("--processed", type=Path, default=Path("data/processed"))
