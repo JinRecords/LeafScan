@@ -1,4 +1,4 @@
-"""Stage 6: build single/plant/disease/pathogen_type label spaces."""
+"""Stage 4: build single/plant/disease/pathogen_type label spaces."""
 from __future__ import annotations
 
 import json
@@ -67,12 +67,12 @@ def run(cfg, run=None) -> Path:
     }
     out_path.write_text(json.dumps(schema, indent=2))
 
-    print(f"[stage6] {len(classes)} single classes, {len(plant_idx)} plants, "
+    print(f"[stage4] {len(classes)} single classes, {len(plant_idx)} plants, "
           f"{len(disease_idx)} diseases")
-    print(f"[stage6] -> {out_path}")
+    print(f"[stage4] -> {out_path}")
     if n_unknown:
-        print(f"[stage6] WARNING: {n_unknown}/{len(classes)} classes have pathogen_type=unknown. "
-              f"Edit {cfg.paths.pathogen_mapping} and re-run stage 6.")
+        print(f"[stage4] WARNING: {n_unknown}/{len(classes)} classes have pathogen_type=unknown. "
+              f"Edit {cfg.paths.pathogen_mapping} and re-run stage 4.")
 
     log_artifact(run, "label_schema", out_path, artifact_type="dataset")
     return out_path

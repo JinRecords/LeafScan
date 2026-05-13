@@ -1,4 +1,10 @@
-"""Stage 5: stratified train/val/test splits per (source_dataset, class)."""
+"""Stage 3: copy mapped classes into processed/ and produce stratified train/val/test splits.
+
+Reads from `interim/stage2_mapped/`, copies every image into `processed/<class>/`,
+and writes `splits.json` + `splits_summary.csv` + `class_distribution.csv`.
+Splits are computed per (source_dataset, class) so each source keeps its own
+train/val/test ratio — required for per-plant / per-source eval slicing later.
+"""
 from __future__ import annotations
 
 import json
@@ -6,10 +12,14 @@ import random
 from collections import defaultdict
 from pathlib import Path
 
+import pandas as pd
+
 from ._common import (
     iter_images,
     log_artifact,
     parse_source,
+    reset_dir,
+    safe_copy,
 )
 
 
@@ -26,8 +36,11 @@ def _split_counts(n: int, ratios: dict, min_test: int) -> tuple[int, int, int]:
 
 
 def run(cfg, run=None) -> Path:
-    processed = Path(cfg.paths.processed)
-    out_path = processed / "splits.json"
+    in_root = Path(cfg.paths.interim) / "stage2_mapped"
+    processed = reset_dir(Path(cfg.paths.processed))
+    splits_path = processed / "splits.json"
+    summary_path = processed / "splits_summary.csv"
+    dist_path = processed / "class_distribution.csv"
     rng = random.Random(int(cfg.seed))
 
     big_ratios = dict(cfg.split.ratios)
@@ -37,11 +50,15 @@ def run(cfg, run=None) -> Path:
     min_test_small = int(cfg.split.min_test_small_class)
 
     splits: dict[str, str] = {}
-    rows = []
+    rows: list[dict] = []
+    dist_rows: list[dict] = []
 
-    for cdir in sorted(d for d in processed.iterdir() if d.is_dir()):
+    for cdir in sorted(d for d in in_root.iterdir() if d.is_dir()):
         files = sorted(iter_images(cdir))
-        # Group by source dataset for true per-(source, class) stratification
+        for f in files:
+            safe_copy(f, processed / cdir.name / f.name)
+        dist_rows.append({"class": cdir.name, "image_count": len(files)})
+
         by_source: dict[str, list[Path]] = defaultdict(list)
         for f in files:
             src, _ = parse_source(f.name)
@@ -52,7 +69,6 @@ def run(cfg, run=None) -> Path:
             ratios = small_ratios if n < cutoff else big_ratios
             min_test = min_test_small if n < cutoff else min_test_big
             n_train, n_val, n_test = _split_counts(n, ratios, min_test)
-
             shuffled = src_files[:]
             rng.shuffle(shuffled)
             assignments = (
@@ -61,23 +77,29 @@ def run(cfg, run=None) -> Path:
                 + [("test", f) for f in shuffled[n_train + n_val:]]
             )
             for split, f in assignments:
-                rel = str(f.relative_to(processed)).replace("\\", "/")
-                splits[rel] = split
-
+                splits[f"{cdir.name}/{f.name}"] = split
             rows.append({
                 "class": cdir.name, "source": src, "n": n,
                 "train": n_train, "val": n_val, "test": n_test,
             })
 
-    out_path.write_text(json.dumps(splits, indent=2))
-
-    import pandas as pd
-    summary_path = processed / "splits_summary.csv"
+    splits_path.write_text(json.dumps(splits, indent=2))
     pd.DataFrame(rows).to_csv(summary_path, index=False)
+    pd.DataFrame(dist_rows).sort_values("image_count", ascending=False).to_csv(dist_path, index=False)
 
-    print(f"[stage5] wrote {len(splits)} split assignments across {len(rows)} (class, source) cells")
-    print(f"[stage5] -> {out_path}")
+    n_classes = len(dist_rows)
+    n_images = sum(r["image_count"] for r in dist_rows)
+    print(f"[stage3] {n_classes} classes, {n_images} images -> {splits_path}")
 
-    log_artifact(run, "splits", out_path, artifact_type="dataset")
+    # Per-source totals so missing/silent sources are obvious in the log.
+    src_totals: dict[str, int] = defaultdict(int)
+    for r in rows:
+        src_totals[r["source"]] += r["n"]
+    print("[stage3] per-source image counts:")
+    for s, n in sorted(src_totals.items()):
+        print(f"  {s:<14}  images={n:>7}")
+
+    log_artifact(run, "processed_dataset", processed)
+    log_artifact(run, "splits", splits_path, artifact_type="dataset")
     log_artifact(run, "splits_summary", summary_path, artifact_type="report")
-    return out_path
+    return splits_path
