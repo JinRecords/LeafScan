@@ -37,13 +37,16 @@ wandb:
   enabled: true
   project: leafscan
   entity: null
-  log_model: true       # upload best checkpoint as an artifact
+  # "all" uploads every checkpoint as it's saved (best + periodic) — survives
+  # Colab crashes. true uploads only at end of training. false disables uploads.
+  log_model: "all"
   watch_gradients: false
   run_id: null          # set to resume an existing run
 
 checkpoint:
   dirpath: weights
-  save_top_k: 1
-  every_n_epochs: 5     # periodic save regardless of improvement (Colab-safe)
+  save_top_k: 1           # best ckpt: keep best-1 by val/acc
+  every_n_epochs: 5       # periodic snapshot interval (Colab-safe)
+  save_top_k_periodic: -1 # -1 = keep every periodic snapshot; N = keep last N
 
 resume_from: null       # wandb artifact ref or local .ckpt path

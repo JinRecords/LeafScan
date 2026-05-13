@@ -28,16 +28,30 @@ def _build_callbacks(cfg: DictConfig) -> list[pl.Callback]:
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     monitor = str(cfg.trainer.early_stopping.monitor)
     # Filename embeds whichever metric is being monitored — keeps the filename
-    # informative when monitor changes (e.g. val/top1_accuracy__plantdoc).
+    # informative when monitor changes (e.g. val/acc__plantdoc).
     filename = "best-{epoch:02d}-{" + monitor + ":.4f}"
+    every_n = int(cfg.checkpoint.get("every_n_epochs", 5))
+    save_top_k_periodic = int(cfg.checkpoint.get("save_top_k_periodic", -1))
     cbs: list[pl.Callback] = [
+        # Best checkpoint by validation metric. Always uploaded to wandb when
+        # log_model in {"all", True}.
         ModelCheckpoint(
             dirpath=str(ckpt_dir),
             filename=filename,
             monitor=monitor,
             mode=cfg.trainer.early_stopping.mode,
             save_top_k=int(cfg.checkpoint.save_top_k),
-            save_last=True,
+            auto_insert_metric_name=False,
+        ),
+        # Periodic snapshot every N epochs — independent of validation. Safety
+        # net for Colab crashes: pick the latest periodic from wandb and pass
+        # it as resume_from=<path> to pick up where training stopped.
+        ModelCheckpoint(
+            dirpath=str(ckpt_dir),
+            filename="periodic-{epoch:02d}",
+            every_n_epochs=every_n,
+            save_top_k=save_top_k_periodic,
+            save_on_train_epoch_end=True,
             auto_insert_metric_name=False,
         ),
         EarlyStopping(
@@ -53,12 +67,14 @@ def _build_callbacks(cfg: DictConfig) -> list[pl.Callback]:
 def _build_logger(cfg: DictConfig) -> WandbLogger | bool:
     if not cfg.wandb.enabled:
         return False
+    # log_model accepts True/False/"all" — pass through so the YAML can use the
+    # string form ("all" = upload every checkpoint as it's saved).
     return WandbLogger(
         project=cfg.wandb.project,
         entity=cfg.wandb.entity,
         name=cfg.experiment_name,
         id=cfg.wandb.run_id,
-        log_model=bool(cfg.wandb.log_model),
+        log_model=cfg.wandb.log_model,
         save_dir="artifacts",
     )
 
