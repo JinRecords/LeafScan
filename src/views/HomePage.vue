@@ -75,6 +75,12 @@
       <p v-if="errorMsg" class="error-msg">{{ errorMsg }}</p>
     </div>
 
+    <!-- Camera Guide (first-time) -->
+    <CameraGuideModal
+      v-if="showGuide"
+      @done="handleGuideDone"
+    />
+
     <!-- Camera Modal -->
     <CameraModal
       v-if="showCamera"
@@ -97,7 +103,10 @@ import { useAuthStore } from '../stores/auth'
 import { analyzeLeaf } from '../services/api'
 import { generateFilename, uploadImageToStorage, saveScan } from '../services/history'
 import CameraModal from '../components/CameraModal.vue'
+import CameraGuideModal from '../components/CameraGuideModal.vue'
 import DemoImagePicker from '../components/DemoImagePicker.vue'
+
+const CAMERA_GUIDE_SEEN_KEY = 'leafscan:cameraGuideSeen'
 
 const authStore = useAuthStore()
 
@@ -105,6 +114,7 @@ const previewUrl = ref(null)
 const selectedFile = ref(null)
 const demoImage = ref(null) // { url, name } when a demo image is chosen
 const showCamera = ref(false)
+const showGuide = ref(false)
 const showDemoPicker = ref(false)
 const analyzing = ref(false)
 const result = ref(null)
@@ -139,6 +149,16 @@ function handleFileSelect(event) {
 }
 
 function openCamera() {
+  if (localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true') {
+    showCamera.value = true
+  } else {
+    showGuide.value = true
+  }
+}
+
+function handleGuideDone() {
+  showGuide.value = false
+  localStorage.setItem(CAMERA_GUIDE_SEEN_KEY, 'true')
   showCamera.value = true
 }
 

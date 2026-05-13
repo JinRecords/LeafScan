@@ -4,7 +4,7 @@
     <main>
       <router-view />
     </main>
-    <div class="version-badge" @click="handleVersionClick">V2.0</div>
+    <div class="version-badge" @click="handleVersionClick">V3.0</div>
   </div>
 </template>
 
@@ -17,17 +17,13 @@ let clickTimer = null
 
 function handleVersionClick() {
   clickCount.value++
-  
+
   if (clickTimer) clearTimeout(clickTimer)
-  
-  clickTimer = setTimeout(() => {
-    clickCount.value = 0
-  }, 2000)
 
   if (clickCount.value >= 3) {
     clickCount.value = 0
     alert('Waking up server...')
-    
+
     const baseUrl = import.meta.env.VITE_API_BASE_URL
     if (baseUrl) {
       fetch(`${baseUrl}/health`)
@@ -38,7 +34,16 @@ function handleVersionClick() {
           // Silent or optional error handling
         })
     }
+    return
   }
+
+  clickTimer = setTimeout(() => {
+    if (clickCount.value === 2) {
+      localStorage.removeItem('leafscan:cameraGuideSeen')
+      alert('Camera tutorial reset — it will show next time you open the camera.')
+    }
+    clickCount.value = 0
+  }, 500)
 }
 </script>
 

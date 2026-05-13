@@ -27,6 +27,12 @@ function usernameToEmail(username) {
     return `${sanitizeKey(username)}@${EMAIL_DOMAIN}`
 }
 
+function wakeServer() {
+    const baseUrl = import.meta.env.VITE_API_BASE_URL
+    if (!baseUrl) return
+    fetch(`${baseUrl}/health`, { cache: 'no-store' }).catch(() => {})
+}
+
 /**
  * SHA-256 hex — only used for one-time migration check against the legacy
  * unsalted hash stored in RTDB by older versions of this app.
@@ -84,6 +90,7 @@ export const useAuthStore = defineStore('auth', () => {
 
             try {
                 await signInWithEmailAndPassword(auth, email, password)
+                wakeServer()
                 return
             } catch (e) {
                 if (e.code !== 'auth/user-not-found' && e.code !== 'auth/invalid-credential') throw e
@@ -103,6 +110,7 @@ export const useAuthStore = defineStore('auth', () => {
             // Legacy creds verified — create the Firebase Auth account and
             // remove the legacy hash so it can never be used again.
             await createUserWithEmailAndPassword(auth, email, password)
+            wakeServer()
             try {
                 await remove(dbRef(db, `users/${key}/password`))
             } catch {

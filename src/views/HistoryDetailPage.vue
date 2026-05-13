@@ -78,8 +78,13 @@
       </div>
 
       <div class="detail-meta">
-        <p>Date: {{ formatDate(scan.createdAt) }}</p>
-        <p v-if="scan.filename" class="detail-filename">File: {{ scan.filename }}</p>
+        <div class="detail-meta-text">
+          <p>Date: {{ formatDate(scan.createdAt) }}</p>
+          <p v-if="scan.filename" class="detail-filename">File: {{ scan.filename }}</p>
+        </div>
+        <button class="btn btn-outline btn-export" @click="exportData">
+          Export Data
+        </button>
       </div>
     </template>
 
@@ -134,6 +139,38 @@ function formatDate(isoString) {
   const hours = String(d.getHours()).padStart(2, '0')
   const mins = String(d.getMinutes()).padStart(2, '0')
   return `${day}/${month}/${year} ${hours}:${mins}`
+}
+
+function exportData() {
+  if (!scan.value) return
+
+  const topThree = (arr) =>
+    (arr || []).slice(0, 3).map((item) => ({
+      label: item.label,
+      confidence: item.confidence,
+      confidencePercent: (item.confidence * 100).toFixed(1) + '%',
+    }))
+
+  const payload = {
+    leafType: displayPlantLabel(scan.value.plant),
+    imageUrl: scan.value.imageUrl,
+    topLeafPredictions: topThree(scan.value.plant?.top_k),
+    topDiseasePredictions: topThree(scan.value.disease?.top_k),
+    resultDate: scan.value.createdAt,
+    aiRecommendation: scan.value.aiRecommendation?.text || null,
+  }
+
+  const json = JSON.stringify(payload, null, 2)
+  const blob = new Blob([json], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const baseName = (scan.value.filename || 'leafscan-result').replace(/\.[^.]+$/, '')
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${baseName}.json`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
 }
 
 async function generateAiRecommendation() {
@@ -411,11 +448,27 @@ onMounted(async () => {
   padding: 0 1.5rem;
   font-size: 0.85rem;
   color: var(--color-text-muted);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.detail-meta-text {
+  min-width: 0;
+  flex: 1;
 }
 
 .detail-filename {
   font-family: monospace;
   font-size: 0.75rem;
   word-break: break-all;
+}
+
+.btn-export {
+  flex-shrink: 0;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
 }
 </style>
