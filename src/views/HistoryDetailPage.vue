@@ -65,7 +65,7 @@
           <button
             class="btn btn-primary btn-full ai-btn"
             :disabled="aiDisabled || aiStreaming"
-            :title="plantHealthy ? 'Plant looks healthy — no recommendation needed' : ''"
+            :title="plantUnknown ? 'Plant could not be identified — recommendation unavailable' : (plantHealthy ? 'Plant looks healthy — no recommendation needed' : '')"
             @click="generateAiRecommendation"
           >
             <span v-if="aiStreaming">Generating…</span>
@@ -116,13 +116,17 @@ const aiStreaming = ref(false)
 const aiError = ref('')
 
 const plantHealthy = computed(() => isHealthy(scan.value?.disease?.label))
+const plantUnknown = computed(() => {
+  const plant = scan.value?.plant
+  return !plant?.label || plant.confidence < 0.6
+})
 const hasAiRecommendation = computed(() => !!scan.value?.aiRecommendation?.text)
-const aiDisabled = computed(() => !scan.value || plantHealthy.value)
+const aiDisabled = computed(() => !scan.value || plantHealthy.value || plantUnknown.value)
 const aiHtml = computed(() => aiText.value ? marked.parse(aiText.value) : '')
 
 function displayPlantLabel(plant) {
   if (!plant?.label) return 'Unknown'
-  return plant.confidence < 0.5 ? 'Unknown' : plant.label
+  return plant.confidence < 0.6 ? 'Unknown' : plant.label
 }
 
 function formatConfidence(val) {
@@ -157,6 +161,7 @@ function exportData() {
     topLeafPredictions: topThree(scan.value.plant?.top_k),
     topDiseasePredictions: topThree(scan.value.disease?.top_k),
     resultDate: scan.value.createdAt,
+    model: scan.value.model || null,
     aiRecommendation: scan.value.aiRecommendation?.text || null,
   }
 
