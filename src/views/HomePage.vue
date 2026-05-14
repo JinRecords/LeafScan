@@ -12,8 +12,9 @@
 
       <!-- Actions -->
       <div class="scanner-actions" v-if="!previewUrl && !analyzing">
-        <label class="btn btn-outline" for="file-input">Upload</label>
+        <button class="btn btn-outline" type="button" @click="openUpload">Upload</button>
         <input
+          ref="fileInputRef"
           id="file-input"
           type="file"
           accept="image/jpeg,image/png,image/webp"
@@ -120,6 +121,8 @@ const analyzing = ref(false)
 const result = ref(null)
 const savedScanId = ref(null)
 const errorMsg = ref('')
+const fileInputRef = ref(null)
+const pendingAction = ref(null) // 'upload' | 'camera'
 
 const isDemoUser = computed(() => authStore.username === 'demo')
 
@@ -148,10 +151,20 @@ function handleFileSelect(event) {
   previewUrl.value = URL.createObjectURL(file)
 }
 
+function openUpload() {
+  if (localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true') {
+    fileInputRef.value?.click()
+  } else {
+    pendingAction.value = 'upload'
+    showGuide.value = true
+  }
+}
+
 function openCamera() {
   if (localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true') {
     showCamera.value = true
   } else {
+    pendingAction.value = 'camera'
     showGuide.value = true
   }
 }
@@ -159,7 +172,13 @@ function openCamera() {
 function handleGuideDone() {
   showGuide.value = false
   localStorage.setItem(CAMERA_GUIDE_SEEN_KEY, 'true')
-  showCamera.value = true
+  const action = pendingAction.value
+  pendingAction.value = null
+  if (action === 'upload') {
+    fileInputRef.value?.click()
+  } else {
+    showCamera.value = true
+  }
 }
 
 function handleCapture({ file, dataUrl }) {
@@ -217,6 +236,7 @@ async function analyzeImage() {
       plant: data.plant,
       disease: data.disease,
       timestamp: data.timestamp,
+      model: data.model || null,
     }
 
     const scanId = await saveScan(authStore.uid, scanData)
