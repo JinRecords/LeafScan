@@ -57,7 +57,7 @@ async function handleDelete() {
 const plantLabel = computed(() => {
   const plant = props.scan.plant
   if (!plant?.label) return 'Unknown'
-  return plant.confidence < 0.5 ? 'Unknown' : plant.label
+  return plant.confidence < 0.6 ? 'Unknown' : plant.label
 })
 
 const confidenceDisplay = computed(() => {

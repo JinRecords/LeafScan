@@ -122,7 +122,7 @@ const aiHtml = computed(() => aiText.value ? marked.parse(aiText.value) : '')
 
 function displayPlantLabel(plant) {
   if (!plant?.label) return 'Unknown'
-  return plant.confidence < 0.5 ? 'Unknown' : plant.label
+  return plant.confidence < 0.6 ? 'Unknown' : plant.label
 }
 
 function formatConfidence(val) {

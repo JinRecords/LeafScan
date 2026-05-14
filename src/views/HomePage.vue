@@ -124,7 +124,7 @@ const errorMsg = ref('')
 const isDemoUser = computed(() => authStore.username === 'demo')
 
 function displayPlantLabel(plant) {
-  return plant.confidence < 0.5 ? 'Unknown' : plant.label
+  return plant.confidence < 0.6 ? 'Unknown' : plant.label
 }
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024
