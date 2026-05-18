@@ -124,7 +124,8 @@ const errorMsg = ref('')
 const fileInputRef = ref(null)
 const pendingAction = ref(null) // 'upload' | 'camera'
 
-const isDemoUser = computed(() => authStore.username === 'demo')
+const DEMO_USERS = ['demo', 'monash']
+const isDemoUser = computed(() => DEMO_USERS.includes(authStore.username))
 
 function displayPlantLabel(plant) {
   return plant.confidence < 0.6 ? 'Unknown' : plant.label
@@ -151,8 +152,12 @@ function handleFileSelect(event) {
   previewUrl.value = URL.createObjectURL(file)
 }
 
+function hasSeenGuide() {
+  return !isDemoUser.value && localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true'
+}
+
 function openUpload() {
-  if (localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true') {
+  if (hasSeenGuide()) {
     fileInputRef.value?.click()
   } else {
     pendingAction.value = 'upload'
@@ -161,7 +166,7 @@ function openUpload() {
 }
 
 function openCamera() {
-  if (localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true') {
+  if (hasSeenGuide()) {
     showCamera.value = true
   } else {
     pendingAction.value = 'camera'
@@ -171,7 +176,9 @@ function openCamera() {
 
 function handleGuideDone() {
   showGuide.value = false
-  localStorage.setItem(CAMERA_GUIDE_SEEN_KEY, 'true')
+  if (!isDemoUser.value) {
+    localStorage.setItem(CAMERA_GUIDE_SEEN_KEY, 'true')
+  }
   const action = pendingAction.value
   pendingAction.value = null
   if (action === 'upload') {
