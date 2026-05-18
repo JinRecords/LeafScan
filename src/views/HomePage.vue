@@ -152,8 +152,12 @@ function handleFileSelect(event) {
   previewUrl.value = URL.createObjectURL(file)
 }
 
+function hasSeenGuide() {
+  return !isDemoUser.value && localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true'
+}
+
 function openUpload() {
-  if (localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true') {
+  if (hasSeenGuide()) {
     fileInputRef.value?.click()
   } else {
     pendingAction.value = 'upload'
@@ -162,7 +166,7 @@ function openUpload() {
 }
 
 function openCamera() {
-  if (localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true') {
+  if (hasSeenGuide()) {
     showCamera.value = true
   } else {
     pendingAction.value = 'camera'
@@ -172,7 +176,9 @@ function openCamera() {
 
 function handleGuideDone() {
   showGuide.value = false
-  localStorage.setItem(CAMERA_GUIDE_SEEN_KEY, 'true')
+  if (!isDemoUser.value) {
+    localStorage.setItem(CAMERA_GUIDE_SEEN_KEY, 'true')
+  }
   const action = pendingAction.value
   pendingAction.value = null
   if (action === 'upload') {
