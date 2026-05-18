@@ -124,7 +124,8 @@ const errorMsg = ref('')
 const fileInputRef = ref(null)
 const pendingAction = ref(null) // 'upload' | 'camera'
 
-const isDemoUser = computed(() => authStore.username === 'demo')
+const DEMO_USERS = ['demo', 'monash']
+const isDemoUser = computed(() => DEMO_USERS.includes(authStore.username))
 
 function displayPlantLabel(plant) {
   return plant.confidence < 0.6 ? 'Unknown' : plant.label
