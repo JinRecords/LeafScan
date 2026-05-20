@@ -102,6 +102,7 @@ import { useAuthStore } from '../stores/auth'
 import { marked } from 'marked'
 import { getScan, saveAiRecommendation } from '../services/history'
 import { streamRecommendation, isHealthy } from '../services/gemini'
+import { computeGreenFraction, isLowGreen } from '../services/greenAnalysis'
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -110,13 +111,16 @@ const authStore = useAuthStore()
 
 const scan = ref(null)
 const loading = ref(true)
+const greenFraction = ref(null)
 
 const aiText = ref('')
 const aiStreaming = ref(false)
 const aiError = ref('')
 
+const lowGreen = computed(() => isLowGreen(greenFraction.value))
 const plantHealthy = computed(() => isHealthy(scan.value?.disease?.label))
 const plantUnknown = computed(() => {
+  if (lowGreen.value) return true
   const plant = scan.value?.plant
   return !plant?.label || plant.confidence < 0.6
 })
@@ -125,6 +129,7 @@ const aiDisabled = computed(() => !scan.value || plantHealthy.value || plantUnkn
 const aiHtml = computed(() => aiText.value ? marked.parse(aiText.value) : '')
 
 function displayPlantLabel(plant) {
+  if (lowGreen.value) return 'Unknown'
   if (!plant?.label) return 'Unknown'
   return plant.confidence < 0.6 ? 'Unknown' : plant.label
 }
@@ -215,6 +220,13 @@ onMounted(async () => {
     scan.value = await getScan(authStore.uid, scanId)
     if (scan.value?.aiRecommendation?.text) {
       aiText.value = scan.value.aiRecommendation.text
+    }
+    if (scan.value) {
+      if (scan.value.greenFraction != null) {
+        greenFraction.value = scan.value.greenFraction
+      } else if (scan.value.imageUrl) {
+        greenFraction.value = await computeGreenFraction(scan.value.imageUrl)
+      }
     }
   } catch (e) {
     console.error('Failed to load scan:', e)

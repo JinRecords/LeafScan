@@ -103,6 +103,7 @@ import { ref, computed } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { analyzeLeaf } from '../services/api'
 import { generateFilename, uploadImageToStorage, saveScan } from '../services/history'
+import { computeGreenFraction, isLowGreen } from '../services/greenAnalysis'
 import CameraModal from '../components/CameraModal.vue'
 import CameraGuideModal from '../components/CameraGuideModal.vue'
 import DemoImagePicker from '../components/DemoImagePicker.vue'
@@ -123,11 +124,14 @@ const savedScanId = ref(null)
 const errorMsg = ref('')
 const fileInputRef = ref(null)
 const pendingAction = ref(null) // 'upload' | 'camera'
+const greenFraction = ref(null)
 
 const DEMO_USERS = ['demo', 'monash']
 const isDemoUser = computed(() => DEMO_USERS.includes(authStore.username))
 
 function displayPlantLabel(plant) {
+  if (isLowGreen(greenFraction.value)) return 'Unknown'
+  if (!plant?.label) return 'Unknown'
   return plant.confidence < 0.6 ? 'Unknown' : plant.label
 }
 
@@ -210,6 +214,7 @@ function clearPreview() {
   result.value = null
   savedScanId.value = null
   errorMsg.value = ''
+  greenFraction.value = null
 }
 
 function resetScanner() {
@@ -221,6 +226,7 @@ async function analyzeImage() {
   analyzing.value = true
   errorMsg.value = ''
   result.value = null
+  greenFraction.value = null
 
   try {
     let filename, imageUrl
@@ -233,7 +239,9 @@ async function analyzeImage() {
       imageUrl = await uploadImageToStorage(authStore.uid, filename, selectedFile.value)
     }
 
+    const greenPromise = computeGreenFraction(previewUrl.value)
     const data = await analyzeLeaf(imageUrl, filename)
+    greenFraction.value = await greenPromise
     result.value = data
 
     // 4. Save full result to Firebase RTDB
@@ -245,6 +253,7 @@ async function analyzeImage() {
       timestamp: data.timestamp,
       model: data.model || null,
     }
+    if (greenFraction.value != null) scanData.greenFraction = greenFraction.value
 
     const scanId = await saveScan(authStore.uid, scanData)
     savedScanId.value = scanId
