@@ -243,8 +243,8 @@ async function analyzeImage() {
     const data = await analyzeLeaf(imageUrl, filename)
     greenFraction.value = await greenPromise
     result.value = data
+    analyzing.value = false
 
-    // 4. Save full result to Firebase RTDB
     const scanData = {
       filename: data.filename,
       imageUrl: imageUrl,
