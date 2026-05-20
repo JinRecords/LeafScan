@@ -61,8 +61,12 @@ function loadImage(src) {
     return new Promise((resolve, reject) => {
         const img = new Image()
         img.crossOrigin = 'anonymous'
-        img.onload = () => resolve(img)
-        img.onerror = reject
+        const timer = setTimeout(() => {
+            img.src = ''
+            reject(new Error('image load timeout'))
+        }, 5000)
+        img.onload = () => { clearTimeout(timer); resolve(img) }
+        img.onerror = (e) => { clearTimeout(timer); reject(e) }
         img.src = src
     })
 }

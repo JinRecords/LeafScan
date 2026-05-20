@@ -221,17 +221,19 @@ onMounted(async () => {
     if (scan.value?.aiRecommendation?.text) {
       aiText.value = scan.value.aiRecommendation.text
     }
-    if (scan.value) {
-      if (scan.value.greenFraction != null) {
-        greenFraction.value = scan.value.greenFraction
-      } else if (scan.value.imageUrl) {
-        greenFraction.value = await computeGreenFraction(scan.value.imageUrl)
-      }
+    if (scan.value?.greenFraction != null) {
+      greenFraction.value = scan.value.greenFraction
     }
   } catch (e) {
     console.error('Failed to load scan:', e)
   } finally {
     loading.value = false
+  }
+
+  if (greenFraction.value == null && scan.value?.imageUrl) {
+    computeGreenFraction(scan.value.imageUrl).then(f => {
+      greenFraction.value = f
+    })
   }
 })
 </script>
