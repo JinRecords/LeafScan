@@ -38,6 +38,9 @@ def _baseline(image_size: int) -> tuple[Callable, Callable]:
 
 
 def _trivialaugmentwide(image_size: int) -> tuple[Callable, Callable]:
+    """Baseline crop/flip stack plus TrivialAugmentWide for stronger train-time
+    augmentation; eval transform is the standard resize/center-crop pipeline.
+    """
     import torchvision.transforms as T
     train = T.Compose([
         T.Resize(int(image_size * 256 / 224)),

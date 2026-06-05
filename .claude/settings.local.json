@@ -1,8 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(python -m pytest tests/test_label_mapping.py -v)",
-      "Bash(python -c ' *)"
-    ]
-  }
-}
