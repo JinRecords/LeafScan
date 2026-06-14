@@ -37,7 +37,27 @@ def _is_wandb_logger(logger) -> bool:
 
 
 class LeafScanLitModule(pl.LightningModule):
+    """Lightning module wiring backbone + head + loss + metrics for LeafScan.
+
+    Supports three head types (``single``, ``single_aux_plant``, ``two_head``)
+    behind a uniform interface: every head's outputs are decoded to a single
+    combined {plant disease} class index (see ``_decode_outputs``), so train/val/
+    test metrics are identical across heads. Handles class imbalance via the
+    configured ``loss_single`` (optionally logit-adjusted), optional CutMix/MixUp,
+    and per-plant / per-source metric slicing logged to Weights & Biases.
+    """
+
     def __init__(self, cfg, label_schema: dict, train_class_counts: np.ndarray) -> None:
+        """Build the model from config and label schema.
+
+        Args:
+            cfg: resolved config (model/head/imbalance/aug/optimizer/scheduler/
+                trainer/data sections).
+            label_schema: name→index maps for the ``single``, ``plant`` and
+                ``disease`` label spaces (plus optional pathogen metadata).
+            train_class_counts: per-single-class training-set counts, used by the
+                imbalance-aware loss (e.g. logit adjustment / focal).
+        """
         super().__init__()
         # Plain dict in hparams so checkpoints load cleanly under
         # torch>=2.6 `weights_only=True` (DictConfig is not a safe global).
@@ -53,8 +73,8 @@ class LeafScanLitModule(pl.LightningModule):
         self.num_plants = len(label_schema["plant"])
         self.num_diseases = len(label_schema["disease"])
 
-        self.backbone, feat_dim = build_backbone(cfg.model)
-        self.head = build_head(cfg.head, feat_dim, self.num_single, self.num_plants, self.num_diseases)
+        self.backbone, feat_dim = build_backbone(cfg.model)     # ConvNeXt-V2 backbone
+        self.head = build_head(cfg.head, feat_dim, self.num_single, self.num_plants, self.num_diseases) # dual head
         self.head_type = cfg.head.type
 
         self.loss_single = build_loss(cfg.imbalance, train_class_counts)
@@ -111,9 +131,16 @@ class LeafScanLitModule(pl.LightningModule):
         return m
 
     def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Run backbone then head, returning the head's dict of named logits."""
         return self.head(self.backbone(x))
 
     def _inference_logits(self, logits: torch.Tensor, key: str) -> torch.Tensor:
+        """Apply inference-time logit adjustment to the ``single`` head if used.
+
+        When ``loss_single`` is ``LogitAdjustedCE``, the per-class adjustment is
+        removed before argmax so predictions are decorrelated from the train
+        prior; all other heads/keys pass through unchanged.
+        """
         if key == "single" and isinstance(self.loss_single, LogitAdjustedCE):
             return self.loss_single.adjust_for_inference(logits)
         return logits
@@ -154,10 +181,24 @@ class LeafScanLitModule(pl.LightningModule):
         """Default single-space prediction (joint argmax for two_head)."""
         return self._decode_outputs(out, mode="joint")
 
-    # ------------------------------------------------------------------
-    # Steps
+    # ------------------------------------------------------------------    # Steps
     # ------------------------------------------------------------------
     def training_step(self, batch: dict[str, Any], _: int) -> torch.Tensor:
+        """One training step: forward pass, head-specific loss, and logging.
+
+        Loss depends on ``head_type``:
+          - ``single``           cross-entropy on the combined head.
+          - ``single_aux_plant`` combined CE plus ``aux_loss_weight`` times the
+                                 auxiliary plant CE.
+          - ``two_head``         weighted sum of plant and disease CE
+                                 (``plant_loss_weight``/``disease_loss_weight``).
+
+        When CutMix/MixUp is active (single head only) the batch is mixed and
+        trained against soft targets; logit adjustment, if used, is folded into
+        the logits before cross-entropy. In that path train accuracy is skipped
+        (undefined under soft labels), otherwise per-epoch ``train/loss`` and
+        ``train/acc`` are logged. Returns the scalar loss for the optimizer.
+        """
         x = batch["image"]
         y_single = batch["y_single"]
         y_plant = batch["y_plant"]
@@ -193,6 +234,12 @@ class LeafScanLitModule(pl.LightningModule):
         return loss
 
     def _eval_step(self, batch, preds_buf, tgts_buf, plants_buf, sources_buf) -> dict[str, torch.Tensor]:
+        """Shared val/test step: predict and append to the given CPU buffers.
+
+        Decodes the joint prediction, stashes preds/targets/plants/sources for
+        aggregation at epoch end, and returns the raw head outputs so callers
+        (e.g. ``test_step``) can compute alternate decodings.
+        """
         out = self(batch["image"])
         preds = self._decode_outputs(out, mode="joint")
         preds_buf.append(preds.detach().cpu())
@@ -202,9 +249,15 @@ class LeafScanLitModule(pl.LightningModule):
         return out
 
     def validation_step(self, batch, _: int) -> None:
+        """Buffer joint-decoded predictions for the validation epoch-end reduce."""
         self._eval_step(batch, self._val_preds, self._val_targets, self._val_plants, self._val_sources)
 
     def test_step(self, batch, _: int) -> None:
+        """Buffer test predictions; for two_head also buffer the masked decoding.
+
+        The masked decoder's predictions are kept separately so epoch-end can
+        report a side-by-side joint-vs-masked comparison on the same checkpoint.
+        """
         out = self._eval_step(batch, self._test_preds, self._test_targets, self._test_plants, self._test_sources)
         # Two-head: also compute the masked decoder's prediction so we can
         # report a side-by-side comparison at epoch end.
@@ -216,6 +269,11 @@ class LeafScanLitModule(pl.LightningModule):
     # Epoch ends
     # ------------------------------------------------------------------
     def on_validation_epoch_end(self) -> None:
+        """Reduce buffered val predictions to overall, per-plant and per-source acc.
+
+        Logs ``val/acc`` (used for checkpointing/early stopping) plus one scalar
+        per plant and per configured source, then clears the buffers.
+        """
         if not self._val_preds:
             return
         preds = torch.cat(self._val_preds)
@@ -250,6 +308,13 @@ class LeafScanLitModule(pl.LightningModule):
         self._val_sources.clear()
 
     def on_test_epoch_end(self) -> None:
+        """Reduce buffered test predictions and log metric tables to wandb.
+
+        Logs ``test/acc`` and (when a wandb logger is present) per-plant, overall
+        and optional per-source metric tables. For two_head, repeats the tables
+        for the masked decoder (``*_masked``) to A/B both decoding strategies,
+        then clears all buffers.
+        """
         if not self._test_preds:
             return
         preds = torch.cat(self._test_preds)
@@ -294,6 +359,7 @@ class LeafScanLitModule(pl.LightningModule):
         self._test_sources.clear()
 
     def _macro_prf(self, preds: torch.Tensor, targets: torch.Tensor) -> tuple[float, float, float]:
+        """Macro-averaged (precision, recall, f1) over the single label space."""
         n = self.num_single
         prec = float(multiclass_precision(preds, targets, num_classes=n, average="macro"))
         rec = float(multiclass_recall(preds, targets, num_classes=n, average="macro"))
@@ -302,6 +368,7 @@ class LeafScanLitModule(pl.LightningModule):
 
     def _log_per_plant_test_table(self, preds, targets, plants,
                                    wandb_key: str = "test/per_plant_metrics") -> None:
+        """Log a wandb table of per-plant accuracy/precision/recall/f1 + n_samples."""
         import wandb
         rows = []
         for plant_idx in sorted(set(plants.tolist())):
@@ -322,6 +389,7 @@ class LeafScanLitModule(pl.LightningModule):
 
     def _log_overall_test_table(self, preds, targets,
                                  wandb_key: str = "test/overall_metrics") -> None:
+        """Log a single-row wandb table of overall accuracy/precision/recall/f1."""
         import wandb
         acc = float((preds == targets).float().mean())
         prec, rec, f1 = self._macro_prf(preds, targets)
@@ -335,6 +403,7 @@ class LeafScanLitModule(pl.LightningModule):
 
     def _log_per_source_test_table(self, preds, targets, sources,
                                     wandb_key: str = "test/per_source_metrics") -> None:
+        """Log a wandb table of metrics sliced by dataset source (``source_metrics``)."""
         import wandb
         rows = []
         for src in self._source_metrics:
@@ -354,6 +423,7 @@ class LeafScanLitModule(pl.LightningModule):
             print(f"[wandb] {wandb_key} log failed: {e}")
 
     def on_fit_start(self) -> None:
+        """Log the label schema (table + JSON artifact) to wandb at fit start."""
         if not _is_wandb_logger(self.logger):
             return
         import wandb
@@ -377,6 +447,12 @@ class LeafScanLitModule(pl.LightningModule):
     # Optim
     # ------------------------------------------------------------------
     def configure_optimizers(self):
+        """Build the optimizer (AdamW/SGD) and optional warmup+cosine LR schedule.
+
+        Optimizes only parameters with ``requires_grad``. With ``scheduler.cosine``,
+        wraps a per-epoch LambdaLR that linearly warms up for ``warmup_epochs``
+        then cosine-decays to zero over the remaining epochs.
+        """
         opt_cfg = self.cfg.optimizer
         sch_cfg = self.cfg.scheduler
         params = [p for p in self.parameters() if p.requires_grad]
