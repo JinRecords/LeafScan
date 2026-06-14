@@ -12,9 +12,8 @@
 
       <!-- Actions -->
       <div class="scanner-actions" v-if="!previewUrl && !analyzing">
-        <button class="btn btn-outline" type="button" @click="openUpload">Upload</button>
+        <label class="btn btn-outline" for="file-input">Upload</label>
         <input
-          ref="fileInputRef"
           id="file-input"
           type="file"
           accept="image/jpeg,image/png,image/webp"
@@ -23,16 +22,6 @@
         />
         <button class="btn btn-primary" @click="openCamera">Open Camera</button>
       </div>
-
-      <!-- Demo-only action -->
-      <button
-        v-if="!previewUrl && !analyzing && isDemoUser"
-        class="btn btn-outline btn-full"
-        @click="showDemoPicker = true"
-        style="margin-top: 1rem;"
-      >
-        Upload Demo Photo
-      </button>
 
       <!-- Analyze button -->
       <button
@@ -76,63 +65,34 @@
       <p v-if="errorMsg" class="error-msg">{{ errorMsg }}</p>
     </div>
 
-    <!-- Camera Guide (first-time) -->
-    <CameraGuideModal
-      v-if="showGuide"
-      @done="handleGuideDone"
-    />
-
     <!-- Camera Modal -->
     <CameraModal
       v-if="showCamera"
       @capture="handleCapture"
       @close="showCamera = false"
     />
-
-    <!-- Demo Image Picker -->
-    <DemoImagePicker
-      v-if="showDemoPicker"
-      @select="handleDemoSelect"
-      @close="showDemoPicker = false"
-    />
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { analyzeLeaf } from '../services/api'
 import { generateFilename, uploadImageToStorage, saveScan } from '../services/history'
-import { computeGreenFraction, isLowGreen } from '../services/greenAnalysis'
 import CameraModal from '../components/CameraModal.vue'
-import CameraGuideModal from '../components/CameraGuideModal.vue'
-import DemoImagePicker from '../components/DemoImagePicker.vue'
-
-const CAMERA_GUIDE_SEEN_KEY = 'leafscan:cameraGuideSeen'
 
 const authStore = useAuthStore()
 
 const previewUrl = ref(null)
 const selectedFile = ref(null)
-const demoImage = ref(null) // { url, name } when a demo image is chosen
 const showCamera = ref(false)
-const showGuide = ref(false)
-const showDemoPicker = ref(false)
 const analyzing = ref(false)
 const result = ref(null)
 const savedScanId = ref(null)
 const errorMsg = ref('')
-const fileInputRef = ref(null)
-const pendingAction = ref(null) // 'upload' | 'camera'
-const greenFraction = ref(null)
-
-const DEMO_USERS = ['demo', 'monash']
-const isDemoUser = computed(() => DEMO_USERS.includes(authStore.username))
 
 function displayPlantLabel(plant) {
-  if (isLowGreen(greenFraction.value)) return 'Unknown'
-  if (!plant?.label) return 'Unknown'
-  return plant.confidence < 0.6 ? 'Unknown' : plant.label
+  return plant.confidence < 0.5 ? 'Unknown' : plant.label
 }
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -156,40 +116,8 @@ function handleFileSelect(event) {
   previewUrl.value = URL.createObjectURL(file)
 }
 
-function hasSeenGuide() {
-  return !isDemoUser.value && localStorage.getItem(CAMERA_GUIDE_SEEN_KEY) === 'true'
-}
-
-function openUpload() {
-  if (hasSeenGuide()) {
-    fileInputRef.value?.click()
-  } else {
-    pendingAction.value = 'upload'
-    showGuide.value = true
-  }
-}
-
 function openCamera() {
-  if (hasSeenGuide()) {
-    showCamera.value = true
-  } else {
-    pendingAction.value = 'camera'
-    showGuide.value = true
-  }
-}
-
-function handleGuideDone() {
-  showGuide.value = false
-  if (!isDemoUser.value) {
-    localStorage.setItem(CAMERA_GUIDE_SEEN_KEY, 'true')
-  }
-  const action = pendingAction.value
-  pendingAction.value = null
-  if (action === 'upload') {
-    fileInputRef.value?.click()
-  } else {
-    showCamera.value = true
-  }
+  showCamera.value = true
 }
 
 function handleCapture({ file, dataUrl }) {
@@ -198,23 +126,13 @@ function handleCapture({ file, dataUrl }) {
   showCamera.value = false
 }
 
-function handleDemoSelect({ url, name }) {
-  errorMsg.value = ''
-  selectedFile.value = null
-  demoImage.value = { url, name }
-  previewUrl.value = url
-  showDemoPicker.value = false
-}
-
 function clearPreview() {
-  if (previewUrl.value && !demoImage.value) URL.revokeObjectURL(previewUrl.value)
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
   previewUrl.value = null
   selectedFile.value = null
-  demoImage.value = null
   result.value = null
   savedScanId.value = null
   errorMsg.value = ''
-  greenFraction.value = null
 }
 
 function resetScanner() {
@@ -222,38 +140,33 @@ function resetScanner() {
 }
 
 async function analyzeImage() {
-  if (!selectedFile.value && !demoImage.value) return
+  if (!selectedFile.value) return
   analyzing.value = true
   errorMsg.value = ''
   result.value = null
-  greenFraction.value = null
 
   try {
-    let filename, imageUrl
-    if (demoImage.value) {
-      // Demo flow — image already in Firebase Storage at /demo/*, reuse the URL
-      filename = generateFilename(authStore.username, demoImage.value.name)
-      imageUrl = demoImage.value.url
-    } else {
-      filename = generateFilename(authStore.username, selectedFile.value.name)
-      imageUrl = await uploadImageToStorage(authStore.uid, filename, selectedFile.value)
-    }
+    // 1. Generate spec-compliant filename: username-Random32.ext
+    const filename = generateFilename(
+      authStore.username,
+      selectedFile.value.name
+    )
 
-    const greenPromise = computeGreenFraction(previewUrl.value)
+    // 2. Upload to Firebase Storage (scoped to the user's folder)
+    const imageUrl = await uploadImageToStorage(authStore.uid, filename, selectedFile.value)
+
+    // 3. Send API request to FastAPI gateway
     const data = await analyzeLeaf(imageUrl, filename)
-    greenFraction.value = await greenPromise
     result.value = data
-    analyzing.value = false
 
+    // 4. Save full result to Firebase RTDB
     const scanData = {
       filename: data.filename,
       imageUrl: imageUrl,
       plant: data.plant,
       disease: data.disease,
       timestamp: data.timestamp,
-      model: data.model || null,
     }
-    if (greenFraction.value != null) scanData.greenFraction = greenFraction.value
 
     const scanId = await saveScan(authStore.uid, scanData)
     savedScanId.value = scanId

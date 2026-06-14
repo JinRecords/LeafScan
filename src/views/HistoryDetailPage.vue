@@ -65,7 +65,7 @@
           <button
             class="btn btn-primary btn-full ai-btn"
             :disabled="aiDisabled || aiStreaming"
-            :title="plantUnknown ? 'Plant could not be identified — recommendation unavailable' : (plantHealthy ? 'Plant looks healthy — no recommendation needed' : '')"
+            :title="plantHealthy ? 'Plant looks healthy — no recommendation needed' : ''"
             @click="generateAiRecommendation"
           >
             <span v-if="aiStreaming">Generating…</span>
@@ -78,13 +78,8 @@
       </div>
 
       <div class="detail-meta">
-        <div class="detail-meta-text">
-          <p>Date: {{ formatDate(scan.createdAt) }}</p>
-          <p v-if="scan.filename" class="detail-filename">File: {{ scan.filename }}</p>
-        </div>
-        <button class="btn btn-outline btn-export" @click="exportData">
-          Export Data
-        </button>
+        <p>Date: {{ formatDate(scan.createdAt) }}</p>
+        <p v-if="scan.filename" class="detail-filename">File: {{ scan.filename }}</p>
       </div>
     </template>
 
@@ -102,7 +97,6 @@ import { useAuthStore } from '../stores/auth'
 import { marked } from 'marked'
 import { getScan, saveAiRecommendation } from '../services/history'
 import { streamRecommendation, isHealthy } from '../services/gemini'
-import { computeGreenFraction, isLowGreen } from '../services/greenAnalysis'
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -111,27 +105,19 @@ const authStore = useAuthStore()
 
 const scan = ref(null)
 const loading = ref(true)
-const greenFraction = ref(null)
 
 const aiText = ref('')
 const aiStreaming = ref(false)
 const aiError = ref('')
 
-const lowGreen = computed(() => isLowGreen(greenFraction.value))
 const plantHealthy = computed(() => isHealthy(scan.value?.disease?.label))
-const plantUnknown = computed(() => {
-  if (lowGreen.value) return true
-  const plant = scan.value?.plant
-  return !plant?.label || plant.confidence < 0.6
-})
 const hasAiRecommendation = computed(() => !!scan.value?.aiRecommendation?.text)
-const aiDisabled = computed(() => !scan.value || plantHealthy.value || plantUnknown.value)
+const aiDisabled = computed(() => !scan.value || plantHealthy.value)
 const aiHtml = computed(() => aiText.value ? marked.parse(aiText.value) : '')
 
 function displayPlantLabel(plant) {
-  if (lowGreen.value) return 'Unknown'
   if (!plant?.label) return 'Unknown'
-  return plant.confidence < 0.6 ? 'Unknown' : plant.label
+  return plant.confidence < 0.5 ? 'Unknown' : plant.label
 }
 
 function formatConfidence(val) {
@@ -148,39 +134,6 @@ function formatDate(isoString) {
   const hours = String(d.getHours()).padStart(2, '0')
   const mins = String(d.getMinutes()).padStart(2, '0')
   return `${day}/${month}/${year} ${hours}:${mins}`
-}
-
-function exportData() {
-  if (!scan.value) return
-
-  const topThree = (arr) =>
-    (arr || []).slice(0, 3).map((item) => ({
-      label: item.label,
-      confidence: item.confidence,
-      confidencePercent: (item.confidence * 100).toFixed(1) + '%',
-    }))
-
-  const payload = {
-    leafType: displayPlantLabel(scan.value.plant),
-    imageUrl: scan.value.imageUrl,
-    topLeafPredictions: topThree(scan.value.plant?.top_k),
-    topDiseasePredictions: topThree(scan.value.disease?.top_k),
-    resultDate: scan.value.createdAt,
-    model: scan.value.model || null,
-    aiRecommendation: scan.value.aiRecommendation?.text || null,
-  }
-
-  const json = JSON.stringify(payload, null, 2)
-  const blob = new Blob([json], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const baseName = (scan.value.filename || 'leafscan-result').replace(/\.[^.]+$/, '')
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${baseName}.json`
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
 }
 
 async function generateAiRecommendation() {
@@ -221,19 +174,10 @@ onMounted(async () => {
     if (scan.value?.aiRecommendation?.text) {
       aiText.value = scan.value.aiRecommendation.text
     }
-    if (scan.value?.greenFraction != null) {
-      greenFraction.value = scan.value.greenFraction
-    }
   } catch (e) {
     console.error('Failed to load scan:', e)
   } finally {
     loading.value = false
-  }
-
-  if (greenFraction.value == null && scan.value?.imageUrl) {
-    computeGreenFraction(scan.value.imageUrl).then(f => {
-      greenFraction.value = f
-    })
   }
 })
 </script>
@@ -467,27 +411,11 @@ onMounted(async () => {
   padding: 0 1.5rem;
   font-size: 0.85rem;
   color: var(--color-text-muted);
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.detail-meta-text {
-  min-width: 0;
-  flex: 1;
 }
 
 .detail-filename {
   font-family: monospace;
   font-size: 0.75rem;
   word-break: break-all;
-}
-
-.btn-export {
-  flex-shrink: 0;
-  padding: 0.4rem 0.8rem;
-  font-size: 0.8rem;
-  white-space: nowrap;
 }
 </style>

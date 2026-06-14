@@ -242,8 +242,8 @@ function capture() {
 }
 
 .leaf-overlay-guide svg {
-  width: 80%;
-  max-height: 100%;
+  width: 55%;
+  max-height: 80%;
   opacity: 0.8;
   filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.5));
 }

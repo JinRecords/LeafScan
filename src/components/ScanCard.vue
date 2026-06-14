@@ -25,10 +25,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { deleteScan } from '../services/history'
-import { computeGreenFraction, isLowGreen } from '../services/greenAnalysis'
 
 const props = defineProps({
   scan: {
@@ -40,13 +39,6 @@ const props = defineProps({
 const emit = defineEmits(['deleted'])
 const authStore = useAuthStore()
 const deleting = ref(false)
-const greenFraction = ref(props.scan.greenFraction ?? null)
-
-onMounted(async () => {
-  if (greenFraction.value == null && props.scan.imageUrl) {
-    greenFraction.value = await computeGreenFraction(props.scan.imageUrl)
-  }
-})
 
 async function handleDelete() {
   if (!confirm('Delete this scan?')) return
@@ -63,10 +55,9 @@ async function handleDelete() {
 }
 
 const plantLabel = computed(() => {
-  if (isLowGreen(greenFraction.value)) return 'Unknown'
   const plant = props.scan.plant
   if (!plant?.label) return 'Unknown'
-  return plant.confidence < 0.6 ? 'Unknown' : plant.label
+  return plant.confidence < 0.5 ? 'Unknown' : plant.label
 })
 
 const confidenceDisplay = computed(() => {
